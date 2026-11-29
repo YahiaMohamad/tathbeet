@@ -12,7 +12,7 @@ import java.io.File
  * صيغة الملف:
  * { "format": "tathbeet-mistakes", "version": 1, "exportedAt": 0,
  *   "mistakes": [ { "id", "word": "6:2:11", "text", "page", "type": "FORGOT_WORD", "note", "at" } ] }
- * الاستيراد بيدمج (مبيكررش نفس الخطأ لو اتستورد مرتين).
+ * الاستيراد يدمج الأخطاء ولا يكرّر خطأً موجودًا.
  */
 class MistakeStore(context: Context) {
     private val file = File(context.filesDir, "mistakes.json")
@@ -30,7 +30,7 @@ class MistakeStore(context: Context) {
         put("mistakes", JSONArray().apply { _items.value.forEach { put(toJson(it)) } })
     }.toString(2)
 
-    /** بيرجع عدد الأخطاء الجديدة اللي اتضافت */
+    /** يُرجع عدد الأخطاء الجديدة المضافة */
     fun importJson(text: String): Int {
         val root = JSONObject(text)
         require(root.optString("format") == FORMAT) { "not a tathbeet file" }

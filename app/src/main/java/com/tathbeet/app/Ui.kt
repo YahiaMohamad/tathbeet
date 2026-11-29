@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,10 +57,7 @@ import java.util.Locale
 private val Paper = Color(0xFFFFFBF0)
 private val Ink = Color(0xFF1A1A1A)
 private val Accent = Color(0xFF1B5E20)
-private const val BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
-
-private fun Word.display(fontLoaded: Boolean) =
-    if (isEnd) (if (fontLoaded) "۝$text" else "($text)") else text
+private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
@@ -104,7 +102,7 @@ fun MainScreen(vm: AppViewModel) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper),
                 title = {
                     Column {
-                        Text(if (chapterName != null) "سورة $chapterName" else "تثبيت", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text(if (chapterName != null) "سورة $chapterName" else "تثبيت الحفظ", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         Text("صفحة ${page.toArabicDigits()}", fontSize = 12.sp, color = Color.Gray)
                     }
                 },
@@ -122,9 +120,9 @@ fun MainScreen(vm: AppViewModel) {
                                 onClick = { menuOpen = false; showList = true })
                             DropdownMenuItem(text = { Text("استيراد ملف أخطاء") },
                                 onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
-                            DropdownMenuItem(text = { Text("تحميل المصحف كله (أوفلاين)") },
+                            DropdownMenuItem(text = { Text("تنزيل المصحف كاملًا للعمل دون اتصال") },
                                 onClick = { menuOpen = false; vm.downloadAll() })
-                            DropdownMenuItem(text = { Text("مسح كل الأخطاء", color = Color(0xFFC62828)) },
+                            DropdownMenuItem(text = { Text("حذف جميع الأخطاء", color = Color(0xFFC62828)) },
                                 onClick = { menuOpen = false; confirmClear = true })
                         }
                     }
@@ -134,7 +132,7 @@ fun MainScreen(vm: AppViewModel) {
         bottomBar = { BottomStrip(vm.downloadProgress) },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-            // تابلت بالعرض = صفحتين جنب بعض
+            // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
             val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
             MushafPager(
                 vm = vm, twoPage = twoPage, byKey = byKey,
@@ -164,9 +162,9 @@ fun MainScreen(vm: AppViewModel) {
     if (showList) MistakesListSheet(mistakes, vm, onDismiss = { showList = false }, onGo = { showList = false; jumpTo = it })
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
-        title = { Text("مسح كل الأخطاء؟") },
-        text = { Text("مش هينفع ترجعهم تاني إلا لو معاك ملف متصدّر.") },
-        confirmButton = { TextButton(onClick = { vm.store.clear(); confirmClear = false }) { Text("امسح") } },
+        title = { Text("حذف جميع الأخطاء؟") },
+        text = { Text("لا يمكن استعادتها إلا من ملف مُصدَّر سابقًا.") },
+        confirmButton = { TextButton(onClick = { vm.store.clear(); confirmClear = false }) { Text("حذف") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
 }
@@ -199,11 +197,11 @@ private fun MushafPager(
         onJumpDone()
     }
 
-    // الاتجاه RTL: الصفحة الجاية على الشمال زي المصحف بالظبط
+    // الاتجاه من اليمين لليسار: الصفحة التالية على اليسار كما في المصحف
     HorizontalPager(state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i ->
         if (twoPage) {
             Row(Modifier.fillMaxSize()) {
-                // في RTL أول عنصر بيبقى على اليمين: الفردي يمين والزوجي شمال
+                // أول عنصر يكون على اليمين: الصفحة الفردية يمينًا والزوجية يسارًا
                 MushafPage(i * 2 + 1, vm, byKey, onLongPress, onTap, Modifier.weight(1f))
                 VerticalDivider(color = Color(0xFFD7CCA8))
                 MushafPage(i * 2 + 2, vm, byKey, onLongPress, onTap, Modifier.weight(1f))
@@ -214,10 +212,37 @@ private fun MushafPager(
     }
 }
 
-private sealed interface PageRow {
-    data class Header(val surah: Int) : PageRow
-    data object Basmala : PageRow
-    data class Line(val words: List<Word>) : PageRow
+private sealed interface Slot {
+    data class Header(val surah: Int) : Slot
+    data object Basmala : Slot
+    data class Line(val words: List<Word>) : Slot
+    data object Empty : Slot
+}
+
+/**
+ * يبني أسطر الصفحة كما في المصحف: 15 سطرًا (8 في الصفحتين الأولى والثانية).
+ * الأسطر الخالية من الكلمات هي مواضع أسماء السور والبسملة.
+ */
+private fun buildSlots(data: PageData): List<Slot> {
+    val total = if (data.page <= 2) 8 else 15
+    val slots = MutableList<Slot>(total) { Slot.Empty }
+    data.words.groupBy { it.line }.forEach { (ln, ws) -> if (ln in 1..total) slots[ln - 1] = Slot.Line(ws) }
+    val lastWordLine = slots.indexOfLast { it is Slot.Line }
+    for (i in 0 until total) {
+        if (slots[i] !is Slot.Empty) continue
+        val next = (i + 1 until total).firstOrNull { slots[it] is Slot.Line }
+        if (next != null) {
+            val first = (slots[next] as Slot.Line).words.first()
+            if (first.ayah == 1 && first.position == 1) {
+                slots[i] = if (i == next - 1 && hasBasmalaLine(first.surah)) Slot.Basmala else Slot.Header(first.surah)
+            }
+        } else if (i > lastWordLine) {
+            // سورة تبدأ في الصفحة التالية ويقع اسمها (وبسملتها) في آخر هذه الصفحة
+            val s = data.words.last().surah + 1
+            if (s <= 114) slots[i] = if (i == lastWordLine + 1 || !hasBasmalaLine(s)) Slot.Header(s) else Slot.Basmala
+        }
+    }
+    return slots
 }
 
 @Composable
@@ -230,20 +255,23 @@ private fun MushafPage(
     modifier: Modifier,
 ) {
     var reload by remember { mutableIntStateOf(0) }
-    val result by produceState<Result<PageData>?>(null, page, reload) {
-        value = runCatching { vm.repo.page(page) }
+    val result by produceState<Result<Pair<PageData, FontFamily?>>?>(null, page, reload) {
+        value = runCatching { vm.repo.page(page) to vm.pageFamily(page, vm.repo.pageTypeface(page)) }
     }
-    Column(modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+    Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val r = result
             when {
                 r == null -> CircularProgressIndicator(color = Accent)
                 r.isFailure -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("مقدرتش أحمّل الصفحة — اتأكد من النت", textAlign = TextAlign.Center)
+                    Text("تعذّر تحميل الصفحة، تحقّق من الاتصال بالإنترنت", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { reload++; vm.loadMeta() }) { Text("حاول تاني") }
+                    Button(onClick = { reload++; vm.loadMeta() }) { Text("إعادة المحاولة") }
                 }
-                else -> PageContent(r.getOrThrow(), vm, byKey, onLongPress, onTap)
+                else -> {
+                    val (data, family) = r.getOrThrow()
+                    PageContent(data, family, vm, byKey, onLongPress, onTap)
+                }
             }
         }
         Text(page.toArabicDigits(), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 12.sp, color = Color.Gray)
@@ -253,75 +281,74 @@ private fun MushafPage(
 @Composable
 private fun PageContent(
     data: PageData,
+    pageFamily: FontFamily?,
     vm: AppViewModel,
     byKey: Map<String, List<Mistake>>,
     onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
 ) {
-    val loaded = vm.fontFamily != null
-    val ff = vm.fontFamily ?: FontFamily.Serif
-    val rows = remember(data) {
-        buildList {
-            data.words.groupBy { it.line }.toSortedMap().values.forEach { ws ->
-                val f = ws.first()
-                if (!f.isEnd && f.ayah == 1 && f.position == 1) {
-                    add(PageRow.Header(f.surah))
-                    if (f.surah != 1 && f.surah != 9) add(PageRow.Basmala)
-                }
-                add(PageRow.Line(ws))
-            }
-        }
-    }
+    // إن لم يتوفر خط الصفحة يُعرض النص العثماني بخط حفص
+    val glyphMode = pageFamily != null && data.words.all { it.glyph.isNotEmpty() }
+    val wordFamily = if (glyphMode) pageFamily!! else vm.hafsFamily ?: FontFamily.Serif
+    val hafs = vm.hafsFamily ?: FontFamily.Serif
+    val shown: (Word) -> String = { if (glyphMode) it.glyph else it.text }
+    val slots = remember(data) { buildSlots(data) }
+    val opening = data.page <= 2
+    val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
-        val gapPx = with(density) { 4.dp.toPx() }
+        val widthPx = constraints.maxWidth.toFloat() * (if (opening) 0.78f else 1f)
+        val slotHPx = constraints.maxHeight.toFloat() / 15f
 
-        // حجم خط واحد للصفحة كلها يخلي أطول سطر يملا العرض ومفيش حاجة تطلع برا
-        val sizing = remember(rows, ff, loaded, widthPx, heightPx) {
+        // حجم خط واحد للصفحة يجعل أطول سطر يملأ العرض ولا يتجاوز ارتفاع السطر
+        val sizing = remember(slots, wordFamily, glyphMode, widthPx, slotHPx) {
             val base = 20f
-            val style = TextStyle(fontFamily = ff, fontSize = base.sp)
-            val lineWidths = rows.map { r ->
-                if (r is PageRow.Line) r.words.sumOf { measurer.measure(it.display(loaded), style).size.width }
-                    .toFloat() + gapPx * (r.words.size - 1) else 0f
+            val style = TextStyle(fontFamily = wordFamily, fontSize = base.sp)
+            val layouts = slots.map { s ->
+                if (s is Slot.Line) measurer.measure(s.words.joinToString(" ") { shown(it) }, style).size else null
             }
-            val maxW = lineWidths.maxOrNull()?.coerceAtLeast(1f) ?: 1f
-            val byWidth = base * (widthPx * 0.97f / maxW)
-            val sampleH = measurer.measure(BASMALA, style).size.height.toFloat().coerceAtLeast(1f)
-            val byHeight = base * ((heightPx / rows.size.coerceAtLeast(1)) * 0.95f / sampleH)
-            val size = minOf(byWidth, byHeight).coerceIn(10f, 64f)
-            val scale = size / base
-            // السطر القصير (آخر السورة مثلاً) يتوسّط بدل ما يتمط
-            val justify = lineWidths.map { it * scale > widthPx * 0.8f }
-            size to justify
+            val maxW = layouts.maxOfOrNull { it?.width ?: 0 }?.toFloat()?.coerceAtLeast(1f) ?: 1f
+            val sampleH = layouts.firstNotNullOfOrNull { it }?.height?.toFloat()?.coerceAtLeast(1f) ?: 1f
+            val byWidth = base * (widthPx * 0.98f / maxW)
+            val byHeight = base * (slotHPx * 1.25f / sampleH)
+            val size = minOf(byWidth, byHeight).coerceIn(8f, 72f)
+            size to layouts.map { !opening && (it?.width ?: 0) > maxW * 0.72f }
         }
-        val style = TextStyle(fontFamily = ff, fontSize = sizing.first.sp, color = Ink)
+        val style = TextStyle(fontFamily = wordFamily, fontSize = sizing.first.sp, color = Ink)
+        val hafsStyle = TextStyle(fontFamily = hafs, fontSize = (sizing.first * 0.85f).sp, color = Ink)
+        val lineW = with(density) { widthPx.toDp() }
+        val lineH = with(density) { slotHPx.toDp() }
 
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-            rows.forEachIndexed { idx, r ->
-                when (r) {
-                    is PageRow.Header -> Box(
-                        Modifier.fillMaxWidth()
-                            .border(BorderStroke(1.dp, Color(0xFFB59F5B)), RoundedCornerShape(8.dp))
-                            .background(Color(0xFFF3EBD2), RoundedCornerShape(8.dp))
-                            .padding(vertical = 2.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("سورة ${vm.chapterName(r.surah)}", style = style.copy(fontSize = (sizing.first * 0.9f).sp, color = Accent)) }
+        Column(
+            Modifier.fillMaxSize(),
+            verticalArrangement = if (opening) Arrangement.Center else Arrangement.Top,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            slots.forEachIndexed { idx, slot ->
+                Box(Modifier.width(lineW).height(lineH), contentAlignment = Alignment.Center) {
+                    when (slot) {
+                        is Slot.Header -> Box(
+                            Modifier.fillMaxWidth().fillMaxHeight(0.82f)
+                                .border(BorderStroke(1.dp, Color(0xFFB59F5B)), RoundedCornerShape(6.dp))
+                                .background(Color(0xFFF3EBD2), RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = Accent), maxLines = 1) }
 
-                    PageRow.Basmala -> Text(BASMALA, Modifier.fillMaxWidth(), style = style, textAlign = TextAlign.Center, maxLines = 1)
+                        Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
-                    is PageRow.Line -> Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (sizing.second[idx]) Arrangement.SpaceBetween
-                        else Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        r.words.forEach { w ->
-                            WordText(w, data.page, style, loaded, byKey[w.key], onLongPress, onTap)
+                        is Slot.Line -> Row(
+                            Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                            horizontalArrangement = if (sizing.second[idx]) Arrangement.SpaceBetween
+                            else Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            slot.words.forEach { w ->
+                                WordText(w, shown(w), data.page, style, byKey[w.key], onLongPress, onTap)
+                            }
                         }
+
+                        Slot.Empty -> Unit
                     }
                 }
             }
@@ -332,9 +359,9 @@ private fun PageContent(
 @Composable
 private fun WordText(
     w: Word,
+    shown: String,
     page: Int,
     style: TextStyle,
-    loaded: Boolean,
     mistakes: List<Mistake>?,
     onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
@@ -343,11 +370,10 @@ private fun WordText(
     val types = mistakes?.map { it.type }?.distinct().orEmpty()
     Box(
         Modifier
-            .clip(RoundedCornerShape(5.dp))
             .drawBehind {
                 if (types.isNotEmpty()) {
-                    drawRect(mistakes!!.last().type.color.copy(alpha = 0.28f))
-                    // لو على الكلمة أكتر من نوع خطأ: شريط ملوّن تحت بكل الأنواع
+                    drawRect(mistakes!!.last().type.color.copy(alpha = 0.30f))
+                    // إن كان على الكلمة أكثر من نوع: شريط سفلي بألوان كل الأنواع
                     val barH = 3.dp.toPx()
                     val segW = size.width / types.size
                     types.forEachIndexed { i, t ->
@@ -363,10 +389,9 @@ private fun WordText(
                         onLongPress(w, page)
                     }
                 },
-            )
-            .padding(horizontal = 1.dp),
+            ),
     ) {
-        Text(w.display(loaded), style = if (w.isEnd) style.copy(color = Accent) else style, maxLines = 1, softWrap = false)
+        Text(shown, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
     }
 }
 
@@ -381,7 +406,7 @@ private fun BottomStrip(progress: Int?) {
         Column(Modifier.navigationBarsPadding()) {
             if (progress != null) {
                 LinearProgressIndicator(progress = { progress / QuranRepository.PAGE_COUNT.toFloat() }, Modifier.fillMaxWidth(), color = Accent)
-                Text("بيحمّل المصحف… ${progress.toArabicDigits()} / ٦٠٤", Modifier.padding(horizontal = 8.dp), fontSize = 11.sp)
+                Text("جارٍ تنزيل المصحف… ${progress.toArabicDigits()} / ٦٠٤", Modifier.padding(horizontal = 8.dp), fontSize = 11.sp)
             }
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -403,8 +428,8 @@ private fun AddMistakeSheet(word: Word, vm: AppViewModel, onDismiss: () -> Unit,
     var note by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding().verticalScroll(rememberScrollState())) {
-            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.fontFamily ?: FontFamily.Serif, fontSize = 36.sp, textAlign = TextAlign.Center)
-            Text("سورة ${vm.chapterName(word.surah)} • آية ${word.ayah.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp)
+            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 36.sp, textAlign = TextAlign.Center)
+            Text("سورة ${vm.chapterName(word.surah)}، الآية ${word.ayah.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp)
             Spacer(Modifier.height(12.dp))
             Text("نوع الخطأ", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
@@ -433,12 +458,12 @@ private fun AddMistakeSheet(word: Word, vm: AppViewModel, onDismiss: () -> Unit,
             OutlinedTextField(
                 value = note, onValueChange = { note = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(if (type == MistakeType.TASHKEEL) "الغلط إيه بالظبط؟" else "ملاحظة (اختياري)") },
+                label = { Text(if (type == MistakeType.TASHKEEL) "ما الخطأ تحديدًا؟" else "ملاحظة (اختيارية)") },
                 placeholder = { Text(type?.hint ?: "") },
             )
             Spacer(Modifier.height(12.dp))
             Button(onClick = { type?.let { onSave(it, note.trim()) } }, enabled = type != null, modifier = Modifier.fillMaxWidth()) {
-                Text("سجّل الخطأ")
+                Text("تسجيل الخطأ")
             }
         }
     }
@@ -449,11 +474,11 @@ private fun DetailSheet(
     word: Word, list: List<Mistake>, vm: AppViewModel,
     onDismiss: () -> Unit, onDelete: (Mistake) -> Unit, onAddAnother: () -> Unit,
 ) {
-    val fmt = remember { SimpleDateFormat("d/M/yyyy", Locale("ar")) }
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Paper) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
-            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.fontFamily ?: FontFamily.Serif, fontSize = 34.sp, textAlign = TextAlign.Center)
-            Text("اتغلط فيها ${list.size.toArabicDigits()} مرة", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
+            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 34.sp, textAlign = TextAlign.Center)
+            Text("عدد الأخطاء في هذه الكلمة: ${list.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
             Spacer(Modifier.height(8.dp))
             list.sortedByDescending { it.createdAt }.forEach { m ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -464,12 +489,12 @@ private fun DetailSheet(
                         if (m.note.isNotBlank()) Text(m.note)
                         if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
                     }
-                    IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "مسح", tint = Color.Gray) }
+                    IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
                 }
                 HorizontalDivider()
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onAddAnother, modifier = Modifier.fillMaxWidth()) { Text("سجّل خطأ تاني على الكلمة دي") }
+            OutlinedButton(onClick = onAddAnother, modifier = Modifier.fillMaxWidth()) { Text("إضافة خطأ آخر على هذه الكلمة") }
         }
     }
 }
@@ -486,19 +511,19 @@ private fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> U
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 Spacer(Modifier.width(8.dp))
-                Button(onClick = { pageText.toIntOrNull()?.takeIf { it in 1..QuranRepository.PAGE_COUNT }?.let(onGo) }) { Text("روح") }
+                Button(onClick = { pageText.toIntOrNull()?.takeIf { it in 1..QuranRepository.PAGE_COUNT }?.let(onGo) }) { Text("انتقال") }
             }
             Spacer(Modifier.height(8.dp))
             if (vm.chapters.isEmpty()) {
-                Text("الفهرس محتاج نت أول مرة بس")
-                TextButton(onClick = { vm.loadMeta() }) { Text("حاول تاني") }
+                Text("يحتاج الفهرس إلى الاتصال بالإنترنت في المرة الأولى فقط")
+                TextButton(onClick = { vm.loadMeta() }) { Text("إعادة المحاولة") }
             }
             LazyColumn {
                 items(vm.chapters, key = { it.id }) { c ->
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Paper),
                         headlineContent = { Text("${c.id.toArabicDigits()}. سورة ${c.name}") },
-                        trailingContent = { Text("ص ${c.startPage.toArabicDigits()}", color = Color.Gray) },
+                        trailingContent = { Text("صفحة ${c.startPage.toArabicDigits()}", color = Color.Gray) },
                         modifier = Modifier.clickable { onGo(c.startPage) },
                     )
                 }
@@ -531,17 +556,17 @@ private fun MistakesListSheet(mistakes: List<Mistake>, vm: AppViewModel, onDismi
                     )
                 }
             }
-            if (shown.isEmpty()) Text("مفيش أخطاء هنا الحمد لله", Modifier.padding(16.dp), color = Color.Gray)
+            if (shown.isEmpty()) Text("لا توجد أخطاء", Modifier.padding(16.dp), color = Color.Gray)
             LazyColumn {
                 items(shown, key = { it.id }) { m ->
                     val (s, a) = m.sortKey.let { it.getOrElse(0) { 0 } to it.getOrElse(1) { 0 } }
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Paper),
                         leadingContent = { Dot(m.type.color, 14) },
-                        headlineContent = { Text(m.wordText, fontFamily = vm.fontFamily ?: FontFamily.Serif, fontSize = 22.sp) },
+                        headlineContent = { Text(m.wordText, fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 22.sp) },
                         supportingContent = {
                             Text(buildString {
-                                append("${m.type.label} • ${vm.chapterName(s)} ${a.toArabicDigits()} • ص ${m.page.toArabicDigits()}")
+                                append("${m.type.label} • سورة ${vm.chapterName(s)}، الآية ${a.toArabicDigits()} • صفحة ${m.page.toArabicDigits()}")
                                 if (m.note.isNotBlank()) append("\n${m.note}")
                             })
                         },

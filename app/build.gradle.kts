@@ -10,13 +10,29 @@ android {
 
     defaultConfig {
         applicationId = "com.tathbeet.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
+    }
+    signingConfigs {
+        // مفتاح ثابت حتى تُثبَّت التحديثات فوق النسخة السابقة دون حذفها
+        // كلمة السر تُقرأ من أسرار GitHub (KEYSTORE_PASSWORD) ولا تُكتب في الكود
+        val pw = System.getenv("KEYSTORE_PASSWORD").orEmpty()
+        if (pw.isNotEmpty()) create("app") {
+            storeFile = file("release.keystore")
+            storePassword = pw
+            keyAlias = "tathbeet"
+            keyPassword = pw
+        }
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("app") ?: signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

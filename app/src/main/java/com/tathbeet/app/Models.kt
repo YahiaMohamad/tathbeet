@@ -2,15 +2,20 @@ package com.tathbeet.app
 
 import androidx.compose.ui.graphics.Color
 
-/** كلمة واحدة في المصحف. key = "سورة:آية:ترتيب الكلمة" مثلاً "6:2:5" */
+/**
+ * كلمة واحدة في المصحف. key = "سورة:آية:ترتيب الكلمة" مثل "6:2:5".
+ * glyph: رمز الكلمة في خط صفحتها (QCF V2) فتظهر بشكلها في مصحف المدينة تمامًا.
+ * text: نص الكلمة بالرسم العثماني (Unicode) للعرض في القوائم.
+ */
 data class Word(
     val key: String,
     val surah: Int,
     val ayah: Int,
     val position: Int,
+    val glyph: String,
     val text: String,
     val line: Int,
-    val isEnd: Boolean, // علامة نهاية الآية (رقمها)
+    val isEnd: Boolean,
 )
 
 data class PageData(val page: Int, val words: List<Word>)
@@ -18,17 +23,16 @@ data class PageData(val page: Int, val words: List<Word>)
 data class Chapter(val id: Int, val name: String, val startPage: Int)
 
 /**
- * أنواع الأخطاء ثابتة وألوانها ثابتة — محدش يغيرها،
- * عشان أي حد يفتح ملف أخطاء يفهم نفس الألوان.
- * (متغيرش أسماء الـ enum لأنها بتتكتب في ملف التصدير)
+ * أنواع الأخطاء وألوانها ثابتة لا تتغير، حتى يفهم الجميع الألوان نفسها.
+ * لا تغيّر أسماء القيم لأنها تُكتب في ملف التصدير.
  */
 enum class MistakeType(val label: String, val hint: String, val color: Color) {
-    FORGOT_WORD("نسيان كلمة", "وقف ومش فاكر الكلمة", Color(0xFFE53935)),
-    SUBSTITUTED_WORD("تبديل كلمة", "قال كلمة مكان كلمة — اكتب اللي قاله", Color(0xFFFB8C00)),
-    ADDED_WORD("زيادة كلمة", "زوّد كلمة مش موجودة — علّم على الكلمة اللي قبلها", Color(0xFF1E88E5)),
-    FORGOT_AYAH_START("نسيان أول الآية", "سمع آخر اللي قبلها ومعرفش يبدأ", Color(0xFF8E24AA)),
-    MISSED_WAQF("وقف لازم", "ماوقفش في موضع الوقف اللازم", Color(0xFF43A047)),
-    TASHKEEL("تشكيل وتجويد", "مثلاً: ما قلقلش الباء / ما فتحش اللام", Color(0xFF795548)),
+    FORGOT_WORD("نسيان كلمة", "توقّف ولم يتذكّر الكلمة", Color(0xFFE53935)),
+    SUBSTITUTED_WORD("إبدال كلمة", "قرأ كلمة مكان أخرى؛ اكتب ما قرأه", Color(0xFFFB8C00)),
+    ADDED_WORD("زيادة كلمة", "أضاف كلمة ليست في الآية؛ ضع العلامة على الكلمة السابقة لها", Color(0xFF1E88E5)),
+    FORGOT_AYAH_START("نسيان بداية الآية", "سمع آخر الآية السابقة ولم يستطع البدء", Color(0xFF8E24AA)),
+    MISSED_WAQF("ترك الوقف اللازم", "لم يقف عند موضع الوقف اللازم", Color(0xFF43A047)),
+    TASHKEEL("خطأ في التشكيل أو التجويد", "مثال: لم يُقلقل الباء، لم يفتح اللام", Color(0xFF795548)),
 }
 
 data class Mistake(
@@ -44,3 +48,6 @@ data class Mistake(
 }
 
 fun Int.toArabicDigits(): String = toString().map { if (it.isDigit()) '٠' + (it - '0') else it }.joinToString("")
+
+/** هل تبدأ السورة بالبسملة؟ (الفاتحة بسملتها آية منها، والتوبة بلا بسملة) */
+fun hasBasmalaLine(surah: Int) = surah != 1 && surah != 9
