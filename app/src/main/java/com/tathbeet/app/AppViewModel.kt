@@ -1,0 +1,112 @@
+package com.tathbeet.app
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    val repo = QuranRepository(app)
+    val store = MistakeStore(app)
+    private val prefs = app.getSharedPreferences("app", 0)
+
+    var chapters by mutableStateOf<List<Chapter>>(emptyList()); private set
+    var fontFamily by mutableStateOf<FontFamily?>(null); private set
+    var message by mutableStateOf<String?>(null)
+    var downloadProgress by mutableStateOf<Int?>(null); private set
+    var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
+
+    init { loadMeta() }
+
+    fun loadMeta() {
+        viewModelScope.launch {
+            if (chapters.isEmpty()) runCatching { repo.chapters() }.onSuccess { chapters = it }
+            if (fontFamily == null) repo.fontFile()?.let { f ->
+                runCatching { FontFamily(Typeface.createFromFile(f)) }.onSuccess { fontFamily = it }
+            }
+        }
+    }
+
+    fun setPage(p: Int) {
+        currentPage = p.coerceIn(1, QuranRepository.PAGE_COUNT)
+        prefs.edit().putInt("page", currentPage).apply()
+    }
+
+    fun chapterForPage(p: Int): Chapter? = chapters.lastOrNull { it.startPage <= p }
+    fun chapterName(surah: Int): String = chapters.find { it.id == surah }?.name ?: "رقم ${surah.toArabicDigits()}"
+
+    fun addMistake(w: Word, page: Int, type: MistakeType, note: String) {
+        // "نسيان أول الآية" دايماً يتسجل على أول كلمة في الآية
+        val key = if (type == MistakeType.FORGOT_AYAH_START) "${w.surah}:${w.ayah}:1" else w.key
+        store.add(Mistake(UUID.randomUUID().toString(), key, w.text, page, type, note, System.currentTimeMillis()))
+    }
+
+    fun downloadAll() {
+        if (downloadProgress != null) return
+        viewModelScope.launch {
+            downloadProgress = 0
+            var failed = 0
+            var done = 0
+            (1..QuranRepository.PAGE_COUNT).chunked(6).forEach { chunk ->
+                val results = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess } }.awaitAll()
+                failed += results.count { !it }
+                done += chunk.size
+                downloadProgress = done
+            }
+            downloadProgress = null
+            message = if (failed == 0) "تم تحميل المصحف كامل — يشتغل من غير نت دلوقتي"
+            else "فشل تحميل $failed صفحة، جرب تاني"
+        }
+    }
+
+    fun exportIntent(): Intent? {
+        if (store.items.value.isEmpty()) {
+            message = "مفيش أخطاء متسجلة لسه"; return null
+        }
+        val ctx = getApplication<Application>()
+        val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
+        val f = File(dir, "tathbeet_$stamp.json")
+        f.writeText(store.exportJson())
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(send, "ابعت ملف الأخطاء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    fun importFrom(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)!!
+                        .bufferedReader().use { it.readText() }
+                }
+                val n = store.importJson(text)
+                message = if (n == 0) "الأخطاء دي موجودة عندك قبل كده" else "تم استيراد $n خطأ"
+            } catch (e: Exception) {
+                message = "الملف ده مش ملف أخطاء صالح"
+            }
+        }
+    }
+}
