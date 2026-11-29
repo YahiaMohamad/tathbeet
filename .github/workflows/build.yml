@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,7 +20,17 @@ jobs:
         with:
           gradle-version: "8.9"
       - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk tathbeet.apk
       - uses: actions/upload-artifact@v4
         with:
           name: tathbeet-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: tathbeet.apk
+      - name: Publish release (direct APK download)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: تثبيت — نسخة ${{ github.run_number }}
+          body: نزّل tathbeet.apk وثبّته.
+          files: tathbeet.apk
+          make_latest: true
