@@ -1,6 +1,8 @@
 package com.tathbeet.app
 
 import android.content.Context
+import android.graphics.Typeface
+import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -11,24 +13,45 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * بيجيب نص المصحف كلمة بكلمة (مش صور) من Quran.com API، بترتيب صفحات مصحف المدينة (604 صفحة، 15 سطر)،
- * وبيحفظ كل صفحة على الجهاز فبعد أول مرة يشتغل من غير نت.
+ * يجلب المصحف من Quran.com بترتيب مصحف المدينة (طبعة QCF V2: 604 صفحات، 15 سطرًا)،
+ * مع خط خاص بكل صفحة من مجمّع الملك فهد، فتظهر الصفحة بشكلها المطبوع تمامًا.
+ * كل ما يُنزَّل يُحفظ على الجهاز، فلا يحتاج إلى الإنترنت بعد أول مرة.
  */
 class QuranRepository(context: Context) {
-    private val root = File(context.filesDir, "quran").apply { mkdirs() }
-    private val memory = ConcurrentHashMap<Int, PageData>()
+    private val root = File(context.filesDir, "mushaf_v2").apply { mkdirs() }
+    private val fontsDir = File(root, "fonts").apply { mkdirs() }
+    private val pages = ConcurrentHashMap<Int, PageData>()
+    private val typefaces = LruCache<Int, Typeface>(24)
+
+    init {
+        // حذف بيانات الإصدار الأول (نص وخط مختلفان)
+        File(context.filesDir, "quran").deleteRecursively()
+    }
 
     suspend fun page(p: Int): PageData = withContext(Dispatchers.IO) {
-        memory[p] ?: run {
+        pages[p] ?: run {
             val f = File(root, "page_$p.json")
             val cached = if (f.exists() && f.length() > 0) runCatching { parsePage(p, f.readText()) }.getOrNull() else null
             val data = cached ?: run {
                 val json = String(httpBytes(pageUrl(p)), Charsets.UTF_8)
                 parsePage(p, json).also { writeAtomic(f, json.toByteArray()) }
             }
-            memory[p] = data
+            pages[p] = data
             data
         }
+    }
+
+    /** خط الصفحة؛ يرجع null إن تعذّر تنزيله فيُعرض النص العثماني العادي بدلًا منه. */
+    suspend fun pageTypeface(p: Int): Typeface? = withContext(Dispatchers.IO) {
+        typefaces.get(p) ?: run {
+            val f = downloadOnce(File(fontsDir, "p$p.ttf"), PAGE_FONT_URLS.map { it.replace("{P}", p.toString()) })
+            f?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }?.also { typefaces.put(p, it) }
+        }
+    }
+
+    /** خط حفص العثماني (Unicode) لأسماء السور والبسملة والقوائم. */
+    suspend fun hafsFont(): File? = withContext(Dispatchers.IO) {
+        downloadOnce(File(fontsDir, "UthmanicHafs.ttf"), HAFS_FONT_URLS)
     }
 
     suspend fun chapters(): List<Chapter> = withContext(Dispatchers.IO) {
@@ -42,20 +65,18 @@ class QuranRepository(context: Context) {
         }
     }
 
-    /** خط "Amiri Quran" (مفتوح المصدر) للرسم العثماني. لو فشل التحميل بنستخدم خط الجهاز. */
-    suspend fun fontFile(): File? = withContext(Dispatchers.IO) {
-        val f = File(root, "AmiriQuran-Regular.ttf")
-        if (f.exists() && f.length() > 10_000) return@withContext f
-        for (url in FONT_URLS) {
+    private fun downloadOnce(target: File, urls: List<String>): File? {
+        if (target.exists() && target.length() > 1_000) return target
+        for (url in urls) {
             try {
                 val bytes = httpBytes(url)
-                if (bytes.size > 10_000) {
-                    writeAtomic(f, bytes); return@withContext f
+                if (bytes.size > 1_000) {
+                    writeAtomic(target, bytes); return target
                 }
             } catch (_: Exception) {
             }
         }
-        null
+        return null
     }
 
     private fun parsePage(page: Int, json: String): PageData {
@@ -70,19 +91,17 @@ class QuranRepository(context: Context) {
                 val type = w.optString("char_type_name")
                 if (type != "word" && type != "end") continue
                 val pos = w.getInt("position")
+                val glyph = if (w.isNull("code_v2")) "" else w.getString("code_v2")
                 val text = when {
+                    !w.isNull("text_qpc_hafs") -> w.getString("text_qpc_hafs")
                     !w.isNull("text_uthmani") -> w.getString("text_uthmani")
-                    !w.isNull("text") -> w.getString("text")
-                    else -> ""
+                    else -> w.optString("text", "")
                 }
-                words += Word("$s:$a:$pos", s, a, pos, text, w.optInt("line_number", 0), type == "end")
+                words += Word("$s:$a:$pos", s, a, pos, glyph, text, w.optInt("line_number", 0), type == "end")
             }
         }
         require(words.isNotEmpty()) { "empty page" }
-        // احتياطي: لو الـ API مرجعش أرقام السطور، نقسم يدوي
-        val fixed = if (words.map { it.line }.distinct().size <= 1 && words.size > 20)
-            words.mapIndexed { i, w -> w.copy(line = i / 9 + 1) } else words
-        return PageData(page, fixed)
+        return PageData(page, words)
     }
 
     private fun httpBytes(url: String): ByteArray {
@@ -109,11 +128,17 @@ class QuranRepository(context: Context) {
         private const val API = "https://api.quran.com/api/v4"
         private const val CHAPTERS_URL = "$API/chapters?language=ar"
         private fun pageUrl(p: Int) =
-            "$API/verses/by_page/$p?words=true&per_page=50&fields=text_uthmani&word_fields=text_uthmani,line_number,page_number"
+            "$API/verses/by_page/$p?words=true&per_page=50&mushaf=1" +
+                "&word_fields=code_v2,text_qpc_hafs,line_number,page_number&fields=text_qpc_hafs"
 
-        private val FONT_URLS = listOf(
-            "https://raw.githubusercontent.com/google/fonts/main/ofl/amiriquran/AmiriQuran-Regular.ttf",
-            "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf",
+        private val PAGE_FONT_URLS = listOf(
+            "https://verses.quran.foundation/fonts/quran/hafs/v2/ttf/p{P}.ttf",
+            "https://static-cdn.tarteel.ai/qul/fonts/quran_fonts/v2/ttf/p{P}.ttf",
+            "https://static.qurancdn.com/fonts/quran/hafs/v2/ttf/p{P}.ttf",
+        )
+        private val HAFS_FONT_URLS = listOf(
+            "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf",
+            "https://static.qurancdn.com/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf",
         )
     }
 }

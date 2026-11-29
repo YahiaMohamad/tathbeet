@@ -29,7 +29,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("app", 0)
 
     var chapters by mutableStateOf<List<Chapter>>(emptyList()); private set
-    var fontFamily by mutableStateOf<FontFamily?>(null); private set
+    var hafsFamily by mutableStateOf<FontFamily?>(null); private set
     var message by mutableStateOf<String?>(null)
     var downloadProgress by mutableStateOf<Int?>(null); private set
     var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
@@ -39,8 +39,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadMeta() {
         viewModelScope.launch {
             if (chapters.isEmpty()) runCatching { repo.chapters() }.onSuccess { chapters = it }
-            if (fontFamily == null) repo.fontFile()?.let { f ->
-                runCatching { FontFamily(Typeface.createFromFile(f)) }.onSuccess { fontFamily = it }
+            if (hafsFamily == null) repo.hafsFont()?.let { f ->
+                runCatching { FontFamily(Typeface.createFromFile(f)) }.onSuccess { hafsFamily = it }
             }
         }
     }
@@ -52,9 +52,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun chapterForPage(p: Int): Chapter? = chapters.lastOrNull { it.startPage <= p }
     fun chapterName(surah: Int): String = chapters.find { it.id == surah }?.name ?: "رقم ${surah.toArabicDigits()}"
+    fun pageFamily(p: Int, tf: Typeface?): FontFamily? = tf?.let { FontFamily(it) }
 
     fun addMistake(w: Word, page: Int, type: MistakeType, note: String) {
-        // "نسيان أول الآية" دايماً يتسجل على أول كلمة في الآية
+        // "نسيان بداية الآية" يُسجَّل دائمًا على أول كلمة في الآية
         val key = if (type == MistakeType.FORGOT_AYAH_START) "${w.surah}:${w.ayah}:1" else w.key
         store.add(Mistake(UUID.randomUUID().toString(), key, w.text, page, type, note, System.currentTimeMillis()))
     }
@@ -66,20 +67,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var failed = 0
             var done = 0
             (1..QuranRepository.PAGE_COUNT).chunked(6).forEach { chunk ->
-                val results = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess } }.awaitAll()
+                val results = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess && repo.pageTypeface(p) != null } }.awaitAll()
                 failed += results.count { !it }
                 done += chunk.size
                 downloadProgress = done
             }
             downloadProgress = null
-            message = if (failed == 0) "تم تحميل المصحف كامل — يشتغل من غير نت دلوقتي"
-            else "فشل تحميل $failed صفحة، جرب تاني"
+            message = if (failed == 0) "تم تنزيل المصحف كاملًا، ويمكن استخدامه الآن دون اتصال"
+            else "تعذّر تنزيل $failed صفحة، أعد المحاولة"
         }
     }
 
     fun exportIntent(): Intent? {
         if (store.items.value.isEmpty()) {
-            message = "مفيش أخطاء متسجلة لسه"; return null
+            message = "لا توجد أخطاء مسجّلة بعد"; return null
         }
         val ctx = getApplication<Application>()
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
@@ -92,7 +93,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, "ابعت ملف الأخطاء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return Intent.createChooser(send, "إرسال ملف الأخطاء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     fun importFrom(uri: Uri) {
@@ -103,9 +104,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         .bufferedReader().use { it.readText() }
                 }
                 val n = store.importJson(text)
-                message = if (n == 0) "الأخطاء دي موجودة عندك قبل كده" else "تم استيراد $n خطأ"
+                message = if (n == 0) "هذه الأخطاء موجودة مسبقًا" else "تم استيراد الأخطاء: ${n.toArabicDigits()}"
             } catch (e: Exception) {
-                message = "الملف ده مش ملف أخطاء صالح"
+                message = "هذا الملف ليس ملف أخطاء صالحًا"
             }
         }
     }
