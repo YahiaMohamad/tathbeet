@@ -2,7 +2,6 @@
 
 package com.tathbeet.app
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -10,7 +9,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +33,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
@@ -60,8 +66,16 @@ import java.util.Locale
 private val Paper = Color(0xFFFFFBF0)
 private val SelectColor = Color(0xFF00897B)
 
-/** مفاتيح الكلمات المحدَّدة حاليًا (وضع التحديد المتعدد) */
-private val LocalSelected = staticCompositionLocalOf<Set<String>> { emptySet() }
+/** الكلمات المحدَّدة أثناء السحب: المفتاح ← ترتيبها (١، ٢، ٣…) */
+private val LocalSelected = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
+
+/** مواضع الكلمات الظاهرة على الشاشة، لمعرفة الكلمة التي تحت الإصبع أثناء السحب */
+private class WordRegistry {
+    class Entry(val word: Word, val page: Int, val rect: Rect)
+    val entries = HashMap<String, Entry>()
+    fun hit(p: Offset): Entry? = entries.values.firstOrNull { !it.rect.isEmpty && it.rect.contains(p) }
+}
+private val LocalRegistry = staticCompositionLocalOf { WordRegistry() }
 private val Ink = Color(0xFF1A1A1A)
 private val Accent = Color(0xFF1B5E20)
 private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
@@ -81,9 +95,11 @@ fun MainScreen(vm: AppViewModel) {
     val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
     var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
     // null = لا يوجد تحديد؛ قائمة = وضع تحديد عدة كلمات
-    var selection by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
-    val selectedKeys = remember(selection) { selection.orEmpty().map { it.first.key }.toSet() }
-    BackHandler(enabled = selection != null) { selection = null }
+    // التحديد بالسحب مثل واتساب: ضغطة مطوّلة على كلمة ثم سحب الإصبع على ما بعدها
+    var dragSel by remember { mutableStateOf<List<Pair<Word, Int>>>(emptyList()) }
+    val selectedKeys = remember(dragSel) { dragSel.mapIndexed { i, (w, _) -> w.key to i + 1 }.toMap() }
+    val registry = remember { WordRegistry() }
+    val haptic = LocalHapticFeedback.current
     var detailTarget by remember { mutableStateOf<Pair<Word, Int>?>(null) }
     var showIndex by remember { mutableStateOf(false) }
     var showList by remember { mutableStateOf(false) }
@@ -140,35 +156,62 @@ fun MainScreen(vm: AppViewModel) {
                 },
             )
         },
-        bottomBar = {
-            val sel = selection
-            if (sel != null) SelectionBar(
-                count = sel.size,
-                onDone = { addTarget = sel; selection = null },
-                onCancel = { selection = null },
-            ) else BottomStrip(vm.downloadProgress)
-        },
+        bottomBar = { BottomStrip(vm.downloadProgress) },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
             val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
-            CompositionLocalProvider(LocalSelected provides selectedKeys) { MushafPager(
-                vm = vm, twoPage = twoPage, byKey = byKey,
-                jumpTo = jumpTo, onJumpDone = { jumpTo = null },
-                onLongPress = { w, p ->
-                    val sel = selection
-                    if (sel == null) addTarget = listOf(w to p)
-                    else if (sel.isEmpty()) selection = listOf(w to p)
-                    // في وضع التحديد: الضغطة المطوّلة تحدد كل الكلمات من آخر كلمة محدّدة حتى هذه
-                    else selection = (sel + vm.wordsBetween(sel.last(), w to p)).distinctBy { it.first.key }
-                },
-                onTap = { w, p ->
-                    val sel = selection
-                    if (sel != null) {
-                        if (!w.isEnd) selection = if (sel.any { it.first.key == w.key }) sel.filterNot { it.first.key == w.key } else sel + (w to p)
-                    } else if (byKey.containsKey(w.key)) detailTarget = w to p
-                },
-            ) }
+            var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+            CompositionLocalProvider(LocalSelected provides selectedKeys, LocalRegistry provides registry) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .onGloballyPositioned { rootCoords = it }
+                        .pointerInput(Unit) {
+                            fun hitAt(local: Offset) = rootCoords?.let { registry.hit(it.localToRoot(local)) }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                // ننتظر الضغطة المطوّلة؛ إن تحرّك الإصبع أو رُفع قبلها فهي ليست لنا (تقليب أو ضغطة عادية)
+                                val notLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                                        if (!c.pressed) return@withTimeoutOrNull true
+                                        if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
+                                    }
+                                    @Suppress("UNREACHABLE_CODE") true
+                                }
+                                if (notLong != null) return@awaitEachGesture
+                                val anchor = hitAt(down.position)?.takeIf { !it.word.isEnd } ?: return@awaitEachGesture
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val start = anchor.word to anchor.page
+                                dragSel = listOf(start)
+                                var last = anchor.word.key
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    c.consume() // حتى لا تتقلب الصفحة ولا تُحسب ضغطة عادية
+                                    if (!c.pressed) break
+                                    val h = hitAt(c.position) ?: continue
+                                    if (h.word.key != last) {
+                                        last = h.word.key
+                                        val range = vm.wordsBetween(start, h.word to h.page)
+                                        if (range.size != dragSel.size) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        // الترتيب يبدأ من الكلمة التي بدأ منها السحب
+                                        dragSel = if (wordOrder.compare(h.word, anchor.word) >= 0) range else range.reversed()
+                                    }
+                                }
+                                if (dragSel.isNotEmpty()) addTarget = dragSel
+                                dragSel = emptyList()
+                            }
+                        },
+                ) {
+                    MushafPager(
+                        vm = vm, twoPage = twoPage, byKey = byKey,
+                        jumpTo = jumpTo, onJumpDone = { jumpTo = null },
+                        onTap = { w, p -> if (byKey.containsKey(w.key)) detailTarget = w to p },
+                    )
+                }
+            }
         }
     }
 
@@ -177,7 +220,6 @@ fun MainScreen(vm: AppViewModel) {
             targets, vm,
             onDismiss = { addTarget = null },
             onSave = { t, note -> vm.addMistakes(targets, t, note); addTarget = null },
-            onSelectMore = { selection = targets; addTarget = null },
         )
     }
     detailTarget?.let { (w, p) ->
@@ -210,7 +252,6 @@ private fun MushafPager(
     byKey: Map<String, List<Mistake>>,
     jumpTo: Int?,
     onJumpDone: () -> Unit,
-    onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
 ) {
     val total = QuranRepository.PAGE_COUNT
@@ -236,12 +277,12 @@ private fun MushafPager(
         if (twoPage) {
             Row(Modifier.fillMaxSize()) {
                 // أول عنصر يكون على اليمين: الصفحة الفردية يمينًا والزوجية يسارًا
-                MushafPage(i * 2 + 1, vm, byKey, onLongPress, onTap, Modifier.weight(1f))
+                MushafPage(i * 2 + 1, vm, byKey, onTap, Modifier.weight(1f))
                 VerticalDivider(color = Color(0xFFD7CCA8))
-                MushafPage(i * 2 + 2, vm, byKey, onLongPress, onTap, Modifier.weight(1f))
+                MushafPage(i * 2 + 2, vm, byKey, onTap, Modifier.weight(1f))
             }
         } else {
-            MushafPage(i + 1, vm, byKey, onLongPress, onTap, Modifier.fillMaxSize())
+            MushafPage(i + 1, vm, byKey, onTap, Modifier.fillMaxSize())
         }
     }
 }
@@ -284,7 +325,6 @@ private fun MushafPage(
     page: Int,
     vm: AppViewModel,
     byKey: Map<String, List<Mistake>>,
-    onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
     modifier: Modifier,
 ) {
@@ -304,7 +344,7 @@ private fun MushafPage(
                 }
                 else -> {
                     val (data, family) = r.getOrThrow()
-                    PageContent(data, family, vm, byKey, onLongPress, onTap)
+                    PageContent(data, family, vm, byKey, onTap)
                 }
             }
         }
@@ -318,7 +358,6 @@ private fun PageContent(
     pageFamily: FontFamily?,
     vm: AppViewModel,
     byKey: Map<String, List<Mistake>>,
-    onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
 ) {
     // إن لم يتوفر خط الصفحة يُعرض النص العثماني بخط حفص
@@ -379,7 +418,7 @@ private fun PageContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             slot.words.forEach { w ->
-                                WordText(w, shown(w), data.page, style, byKey[w.key], onLongPress, onTap)
+                                WordText(w, shown(w), data.page, style, byKey[w.key], onTap)
                             }
                         }
 
@@ -398,14 +437,16 @@ private fun WordText(
     page: Int,
     style: TextStyle,
     mistakes: List<Mistake>?,
-    onLongPress: (Word, Int) -> Unit,
     onTap: (Word, Int) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val types = mistakes?.map { it.type }?.distinct().orEmpty()
-    val selected = w.key in LocalSelected.current
+    val order = LocalSelected.current[w.key]
+    val selected = order != null
+    val registry = LocalRegistry.current
+    DisposableEffect(w.key) { onDispose { registry.entries.remove(w.key) } }
     Box(
         Modifier
+            .onGloballyPositioned { registry.entries[w.key] = WordRegistry.Entry(w, page, it.boundsInRoot()) }
             .drawBehind {
                 if (selected) {
                     drawRect(SelectColor.copy(alpha = 0.25f))
@@ -420,17 +461,15 @@ private fun WordText(
                     }
                 }
             }
-            .combinedClickable(
-                onClick = { onTap(w, page) },
-                onLongClick = {
-                    if (!w.isEnd) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPress(w, page)
-                    }
-                },
-            ),
+            .clickable { onTap(w, page) },
     ) {
         Text(shown, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+        // رقم الكلمة في التحديد مثل واتساب
+        if (order != null) Box(
+            Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-6).dp)
+                .size(16.dp).clip(CircleShape).background(SelectColor),
+            contentAlignment = Alignment.Center,
+        ) { Text(order.toArabicDigits(), color = Color.White, fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Default) }
     }
 }
 
@@ -462,27 +501,11 @@ private fun BottomStrip(progress: Int?) {
 }
 
 @Composable
-private fun SelectionBar(count: Int, onDone: () -> Unit, onCancel: () -> Unit) {
-    Surface(color = Color(0xFFE0F2F1), shadowElevation = 3.dp) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("الكلمات المحدَّدة: ${count.toArabicDigits()}", fontWeight = FontWeight.Bold)
-            Text("اضغط على كلمة لإضافتها أو إزالتها، واضغط مطوّلًا لتحديد كل الكلمات حتى تلك الكلمة.", fontSize = 12.sp, color = Color.DarkGray)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onDone, enabled = count > 0, modifier = Modifier.weight(1f)) { Text("تسجيل الخطأ") }
-                OutlinedButton(onClick = onCancel) { Text("إلغاء") }
-            }
-        }
-    }
-}
-
-@Composable
 private fun AddMistakeSheet(
     targets: List<Pair<Word, Int>>,
     vm: AppViewModel,
     onDismiss: () -> Unit,
     onSave: (MistakeType, String) -> Unit,
-    onSelectMore: () -> Unit,
 ) {
     var type by remember { mutableStateOf<MistakeType?>(null) }
     var note by remember { mutableStateOf("") }
@@ -504,9 +527,6 @@ private fun AddMistakeSheet(
                 },
                 Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp,
             )
-            TextButton(onClick = onSelectMore, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(if (words.size == 1) "تحديد كلمات أخرى معها" else "تعديل الكلمات المحدَّدة")
-            }
             Spacer(Modifier.height(4.dp))
             Text("نوع الخطأ", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
