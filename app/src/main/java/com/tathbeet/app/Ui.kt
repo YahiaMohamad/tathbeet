@@ -223,7 +223,7 @@ private sealed interface Slot {
  * يبني أسطر الصفحة كما في المصحف: 15 سطرًا (8 في الصفحتين الأولى والثانية).
  * الأسطر الخالية من الكلمات هي مواضع أسماء السور والبسملة.
  */
-private fun buildSlots(data: PageData): List<Slot> {
+private fun buildSlots(data: PageData, counts: Map<Int, Int>): List<Slot> {
     val total = if (data.page <= 2) 8 else 15
     val slots = MutableList<Slot>(total) { Slot.Empty }
     data.words.groupBy { it.line }.forEach { (ln, ws) -> if (ln in 1..total) slots[ln - 1] = Slot.Line(ws) }
@@ -236,7 +236,7 @@ private fun buildSlots(data: PageData): List<Slot> {
             if (first.ayah == 1 && first.position == 1) {
                 slots[i] = if (i == next - 1 && hasBasmalaLine(first.surah)) Slot.Basmala else Slot.Header(first.surah)
             }
-        } else if (i > lastWordLine) {
+        } else if (i > lastWordLine && data.words.last().let { counts[it.surah] == it.ayah }) {
             // سورة تبدأ في الصفحة التالية ويقع اسمها (وبسملتها) في آخر هذه الصفحة
             val s = data.words.last().surah + 1
             if (s <= 114) slots[i] = if (i == lastWordLine + 1 || !hasBasmalaLine(s)) Slot.Header(s) else Slot.Basmala
@@ -288,11 +288,12 @@ private fun PageContent(
     onTap: (Word, Int) -> Unit,
 ) {
     // إن لم يتوفر خط الصفحة يُعرض النص العثماني بخط حفص
-    val glyphMode = pageFamily != null && data.words.all { it.glyph.isNotEmpty() }
+    val glyphMode = pageFamily != null
     val wordFamily = if (glyphMode) pageFamily!! else vm.hafsFamily ?: FontFamily.Serif
     val hafs = vm.hafsFamily ?: FontFamily.Serif
-    val shown: (Word) -> String = { if (glyphMode) it.glyph else it.text }
-    val slots = remember(data) { buildSlots(data) }
+    val shown: (Word) -> String = { if (glyphMode && it.glyph.isNotEmpty()) it.glyph else it.text }
+    val counts = remember(vm.chapters) { vm.chapters.associate { it.id to it.versesCount } }
+    val slots = remember(data, counts) { buildSlots(data, counts) }
     val opening = data.page <= 2
     val density = LocalDensity.current
 

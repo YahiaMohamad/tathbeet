@@ -14,13 +14,14 @@ data class Word(
     val position: Int,
     val glyph: String,
     val text: String,
+    val page: Int,
     val line: Int,
     val isEnd: Boolean,
 )
 
 data class PageData(val page: Int, val words: List<Word>)
 
-data class Chapter(val id: Int, val name: String, val startPage: Int)
+data class Chapter(val id: Int, val name: String, val startPage: Int, val versesCount: Int)
 
 /**
  * أنواع الأخطاء وألوانها ثابتة لا تتغير، حتى يفهم الجميع الألوان نفسها.
