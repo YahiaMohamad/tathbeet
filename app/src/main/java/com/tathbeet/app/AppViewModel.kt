@@ -54,10 +54,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chapterName(surah: Int): String = chapters.find { it.id == surah }?.name ?: "رقم ${surah.toArabicDigits()}"
     fun pageFamily(p: Int, tf: Typeface?): FontFamily? = tf?.let { FontFamily(it) }
 
-    fun addMistake(w: Word, page: Int, type: MistakeType, note: String) {
+    /** تسجيل خطأ واحد على كلمة أو أكثر */
+    fun addMistakes(targets: List<Pair<Word, Int>>, type: MistakeType, note: String) {
+        val now = System.currentTimeMillis()
+        val valid = targets.filter { (w, _) -> type != MistakeType.MISSED_WAQF || w.hasWaqfLazim() }
         // "نسيان بداية الآية" يُسجَّل دائمًا على أول كلمة في الآية
-        val key = if (type == MistakeType.FORGOT_AYAH_START) "${w.surah}:${w.ayah}:1" else w.key
-        store.add(Mistake(UUID.randomUUID().toString(), key, w.text, page, type, note, System.currentTimeMillis()))
+        val entries = valid.map { (w, p) ->
+            val key = if (type == MistakeType.FORGOT_AYAH_START) "${w.surah}:${w.ayah}:1" else w.key
+            Triple(key, w.text, p)
+        }.distinctBy { it.first }
+        val group = if (entries.size > 1) UUID.randomUUID().toString() else ""
+        store.addAll(entries.map { (key, text, p) ->
+            Mistake(UUID.randomUUID().toString(), key, text, p, type, note, now, group)
+        })
+    }
+
+    /** كل الكلمات بين كلمتين (شاملة لهما) من الصفحات المحمَّلة */
+    fun wordsBetween(a: Pair<Word, Int>, b: Pair<Word, Int>): List<Pair<Word, Int>> {
+        val (from, to) = if (wordOrder.compare(a.first, b.first) <= 0) a to b else b to a
+        return (from.second..to.second).flatMap { p ->
+            repo.cachedPage(p)?.words.orEmpty().map { it to p }
+        }.filter { (w, _) ->
+            !w.isEnd && wordOrder.compare(w, from.first) >= 0 && wordOrder.compare(w, to.first) <= 0
+        }
     }
 
     fun downloadAll() {
