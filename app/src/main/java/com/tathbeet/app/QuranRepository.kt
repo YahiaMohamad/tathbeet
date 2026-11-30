@@ -51,6 +51,9 @@ class QuranRepository(context: Context) {
         }
     }
 
+    /** الصفحة إن كانت محمَّلة في الذاكرة */
+    fun cachedPage(p: Int): PageData? = pages[p]
+
     private fun assemble(p: Int, range: Int): PageData {
         val words = ((p - range)..(p + range)).filter { it in 1..PAGE_COUNT }
             // الصفحات المجاورة مساعدة فقط: فشل تنزيل إحداها لا يمنع عرض الصفحة

@@ -2,6 +2,7 @@
 
 package com.tathbeet.app
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -30,10 +31,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +58,10 @@ import java.util.Date
 import java.util.Locale
 
 private val Paper = Color(0xFFFFFBF0)
+private val SelectColor = Color(0xFF00897B)
+
+/** مفاتيح الكلمات المحدَّدة حاليًا (وضع التحديد المتعدد) */
+private val LocalSelected = staticCompositionLocalOf<Set<String>> { emptySet() }
 private val Ink = Color(0xFF1A1A1A)
 private val Accent = Color(0xFF1B5E20)
 private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
@@ -72,7 +79,11 @@ fun AppRoot(vm: AppViewModel) {
 fun MainScreen(vm: AppViewModel) {
     val mistakes by vm.store.items.collectAsState()
     val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
-    var addTarget by remember { mutableStateOf<Pair<Word, Int>?>(null) }
+    var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
+    // null = لا يوجد تحديد؛ قائمة = وضع تحديد عدة كلمات
+    var selection by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
+    val selectedKeys = remember(selection) { selection.orEmpty().map { it.first.key }.toSet() }
+    BackHandler(enabled = selection != null) { selection = null }
     var detailTarget by remember { mutableStateOf<Pair<Word, Int>?>(null) }
     var showIndex by remember { mutableStateOf(false) }
     var showList by remember { mutableStateOf(false) }
@@ -129,24 +140,45 @@ fun MainScreen(vm: AppViewModel) {
                 },
             )
         },
-        bottomBar = { BottomStrip(vm.downloadProgress) },
+        bottomBar = {
+            val sel = selection
+            if (sel != null) SelectionBar(
+                count = sel.size,
+                onDone = { addTarget = sel; selection = null },
+                onCancel = { selection = null },
+            ) else BottomStrip(vm.downloadProgress)
+        },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
             val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
-            MushafPager(
+            CompositionLocalProvider(LocalSelected provides selectedKeys) { MushafPager(
                 vm = vm, twoPage = twoPage, byKey = byKey,
                 jumpTo = jumpTo, onJumpDone = { jumpTo = null },
-                onLongPress = { w, p -> addTarget = w to p },
-                onTap = { w, p -> detailTarget = w to p },
-            )
+                onLongPress = { w, p ->
+                    val sel = selection
+                    if (sel == null) addTarget = listOf(w to p)
+                    else if (sel.isEmpty()) selection = listOf(w to p)
+                    // في وضع التحديد: الضغطة المطوّلة تحدد كل الكلمات من آخر كلمة محدّدة حتى هذه
+                    else selection = (sel + vm.wordsBetween(sel.last(), w to p)).distinctBy { it.first.key }
+                },
+                onTap = { w, p ->
+                    val sel = selection
+                    if (sel != null) {
+                        if (!w.isEnd) selection = if (sel.any { it.first.key == w.key }) sel.filterNot { it.first.key == w.key } else sel + (w to p)
+                    } else if (byKey.containsKey(w.key)) detailTarget = w to p
+                },
+            ) }
         }
     }
 
-    addTarget?.let { (w, p) ->
-        AddMistakeSheet(w, vm, onDismiss = { addTarget = null }, onSave = { t, note ->
-            vm.addMistake(w, p, t, note); addTarget = null
-        })
+    addTarget?.let { targets ->
+        AddMistakeSheet(
+            targets, vm,
+            onDismiss = { addTarget = null },
+            onSave = { t, note -> vm.addMistakes(targets, t, note); addTarget = null },
+            onSelectMore = { selection = targets; addTarget = null },
+        )
     }
     detailTarget?.let { (w, p) ->
         val list = byKey[w.key].orEmpty()
@@ -155,7 +187,9 @@ fun MainScreen(vm: AppViewModel) {
             w, list, vm,
             onDismiss = { detailTarget = null },
             onDelete = { vm.store.remove(it.id) },
-            onAddAnother = { detailTarget = null; addTarget = w to p },
+            onDeleteGroup = { vm.store.removeGroup(it) },
+            groupSize = { g -> mistakes.count { it.group == g } },
+            onAddAnother = { detailTarget = null; addTarget = listOf(w to p) },
         )
     }
     if (showIndex) IndexSheet(vm, onDismiss = { showIndex = false }, onGo = { showIndex = false; jumpTo = it })
@@ -369,10 +403,14 @@ private fun WordText(
 ) {
     val haptic = LocalHapticFeedback.current
     val types = mistakes?.map { it.type }?.distinct().orEmpty()
+    val selected = w.key in LocalSelected.current
     Box(
         Modifier
             .drawBehind {
-                if (types.isNotEmpty()) {
+                if (selected) {
+                    drawRect(SelectColor.copy(alpha = 0.25f))
+                    drawRect(SelectColor, style = Stroke(1.5.dp.toPx()))
+                } else if (types.isNotEmpty()) {
                     drawRect(mistakes!!.last().type.color.copy(alpha = 0.30f))
                     // إن كان على الكلمة أكثر من نوع: شريط سفلي بألوان كل الأنواع
                     val barH = 3.dp.toPx()
@@ -383,7 +421,7 @@ private fun WordText(
                 }
             }
             .combinedClickable(
-                onClick = { if (mistakes != null) onTap(w, page) },
+                onClick = { onTap(w, page) },
                 onLongClick = {
                     if (!w.isEnd) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -424,23 +462,63 @@ private fun BottomStrip(progress: Int?) {
 }
 
 @Composable
-private fun AddMistakeSheet(word: Word, vm: AppViewModel, onDismiss: () -> Unit, onSave: (MistakeType, String) -> Unit) {
+private fun SelectionBar(count: Int, onDone: () -> Unit, onCancel: () -> Unit) {
+    Surface(color = Color(0xFFE0F2F1), shadowElevation = 3.dp) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text("الكلمات المحدَّدة: ${count.toArabicDigits()}", fontWeight = FontWeight.Bold)
+            Text("اضغط على كلمة لإضافتها أو إزالتها، واضغط مطوّلًا لتحديد كل الكلمات حتى تلك الكلمة.", fontSize = 12.sp, color = Color.DarkGray)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onDone, enabled = count > 0, modifier = Modifier.weight(1f)) { Text("تسجيل الخطأ") }
+                OutlinedButton(onClick = onCancel) { Text("إلغاء") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddMistakeSheet(
+    targets: List<Pair<Word, Int>>,
+    vm: AppViewModel,
+    onDismiss: () -> Unit,
+    onSave: (MistakeType, String) -> Unit,
+    onSelectMore: () -> Unit,
+) {
     var type by remember { mutableStateOf<MistakeType?>(null) }
     var note by remember { mutableStateOf("") }
+    val words = remember(targets) { targets.map { it.first }.sortedWith(wordOrder) }
+    val first = words.first()
+    // الوقف اللازم لا يُسجَّل إلا على كلمة عليها علامته
+    val waqfAllowed = words.all { it.hasWaqfLazim() }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding().verticalScroll(rememberScrollState())) {
-            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 36.sp, textAlign = TextAlign.Center)
-            Text("سورة ${vm.chapterName(word.surah)}، الآية ${word.ayah.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp)
-            Spacer(Modifier.height(12.dp))
+            Text(
+                words.joinToString(" ") { it.text }, Modifier.fillMaxWidth(),
+                fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = if (words.size == 1) 36.sp else 26.sp,
+                textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                buildString {
+                    append("سورة ${vm.chapterName(first.surah)}، الآية ${first.ayah.toArabicDigits()}")
+                    if (words.size > 1) append(" • عدد الكلمات: ${words.size.toArabicDigits()}")
+                },
+                Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp,
+            )
+            TextButton(onClick = onSelectMore, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(if (words.size == 1) "تحديد كلمات أخرى معها" else "تعديل الكلمات المحدَّدة")
+            }
+            Spacer(Modifier.height(4.dp))
             Text("نوع الخطأ", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             MistakeType.entries.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     pair.forEach { t ->
                         val sel = type == t
+                        val enabled = t != MistakeType.MISSED_WAQF || waqfAllowed
                         Surface(
                             onClick = { type = t },
-                            modifier = Modifier.weight(1f),
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f).alpha(if (enabled) 1f else 0.35f),
                             shape = RoundedCornerShape(10.dp),
                             color = if (sel) t.color else t.color.copy(alpha = 0.12f),
                             border = BorderStroke(1.dp, t.color),
@@ -454,6 +532,10 @@ private fun AddMistakeSheet(word: Word, vm: AppViewModel, onDismiss: () -> Unit,
                     }
                 }
             }
+            if (!waqfAllowed) Text(
+                if (words.size == 1) "لا توجد علامة وقف لازم على هذه الكلمة." else "بعض الكلمات المحدَّدة ليس عليها علامة وقف لازم.",
+                fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
+            )
             type?.let { Text(it.hint, fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp)) }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
@@ -473,7 +555,9 @@ private fun AddMistakeSheet(word: Word, vm: AppViewModel, onDismiss: () -> Unit,
 @Composable
 private fun DetailSheet(
     word: Word, list: List<Mistake>, vm: AppViewModel,
-    onDismiss: () -> Unit, onDelete: (Mistake) -> Unit, onAddAnother: () -> Unit,
+    onDismiss: () -> Unit, onDelete: (Mistake) -> Unit,
+    onDeleteGroup: (String) -> Unit, groupSize: (String) -> Int,
+    onAddAnother: () -> Unit,
 ) {
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Paper) {
@@ -489,6 +573,10 @@ private fun DetailSheet(
                         Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
                         if (m.note.isNotBlank()) Text(m.note)
                         if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
+                        val n = if (m.group.isNotEmpty()) groupSize(m.group) else 0
+                        if (n > 1) TextButton(onClick = { onDeleteGroup(m.group) }, contentPadding = PaddingValues(0.dp)) {
+                            Text("حذفه من كل كلماته (${n.toArabicDigits()})", fontSize = 12.sp, color = Color(0xFFC62828))
+                        }
                     }
                     IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
                 }

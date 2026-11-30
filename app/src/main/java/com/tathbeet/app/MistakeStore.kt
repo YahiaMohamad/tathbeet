@@ -21,6 +21,8 @@ class MistakeStore(context: Context) {
 
     fun add(m: Mistake) = update { it + m }
     fun remove(id: String) = update { list -> list.filterNot { it.id == id } }
+    fun removeGroup(group: String) = update { list -> list.filterNot { it.group == group } }
+    fun addAll(ms: List<Mistake>) = update { it + ms }
     fun clear() = update { emptyList() }
 
     fun exportJson(): String = JSONObject().apply {
@@ -59,6 +61,7 @@ class MistakeStore(context: Context) {
     private fun toJson(m: Mistake) = JSONObject().apply {
         put("id", m.id); put("word", m.wordKey); put("text", m.wordText); put("page", m.page)
         put("type", m.type.name); put("note", m.note); put("at", m.createdAt)
+        if (m.group.isNotEmpty()) put("group", m.group)
     }
 
     private fun fromJson(o: JSONObject): Mistake? = runCatching {
@@ -70,6 +73,7 @@ class MistakeStore(context: Context) {
             type = MistakeType.valueOf(o.getString("type")),
             note = o.optString("note", ""),
             createdAt = o.optLong("at", 0L),
+            group = o.optString("group", ""),
         )
     }.getOrNull()
 

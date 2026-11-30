@@ -44,11 +44,19 @@ data class Mistake(
     val type: MistakeType,
     val note: String,
     val createdAt: Long,
+    /** يجمع الأخطاء المسجّلة معًا على عدة كلمات في تسجيل واحد */
+    val group: String = "",
 ) {
     val sortKey: List<Int> get() = wordKey.split(":").map { it.toIntOrNull() ?: 0 }
 }
 
 fun Int.toArabicDigits(): String = toString().map { if (it.isDigit()) '٠' + (it - '0') else it }.joinToString("")
+
+/** على الكلمة علامة الوقف اللازم (الميم الصغيرة U+06D8)؟ */
+fun Word.hasWaqfLazim() = text.contains('\u06D8')
+
+/** ترتيب الكلمات في المصحف */
+val wordOrder: Comparator<Word> = compareBy({ it.surah }, { it.ayah }, { it.position })
 
 /** هل تبدأ السورة بالبسملة؟ (الفاتحة بسملتها آية منها، والتوبة بلا بسملة) */
 fun hasBasmalaLine(surah: Int) = surah != 1 && surah != 9
