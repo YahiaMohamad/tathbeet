@@ -18,27 +18,79 @@ import java.util.concurrent.ConcurrentHashMap
  * كل ما يُنزَّل يُحفظ على الجهاز، فلا يحتاج إلى الإنترنت بعد أول مرة.
  */
 class QuranRepository(context: Context) {
-    private val root = File(context.filesDir, "mushaf_v2").apply { mkdirs() }
+    private val root = File(context.filesDir, "mushaf_v2b").apply { mkdirs() }
     private val fontsDir = File(root, "fonts").apply { mkdirs() }
     private val pages = ConcurrentHashMap<Int, PageData>()
+    private val raw = ConcurrentHashMap<Int, List<Word>>()
     private val typefaces = LruCache<Int, Typeface>(24)
 
     init {
         // حذف بيانات الإصدار الأول (نص وخط مختلفان)
         File(context.filesDir, "quran").deleteRecursively()
+        // نقل الخطوط المنزَّلة سابقًا ثم حذف بيانات الصفحات القديمة
+        val old = File(context.filesDir, "mushaf_v2")
+        File(old, "fonts").listFiles()?.forEach { it.renameTo(File(fontsDir, it.name)) }
+        old.deleteRecursively()
     }
 
+    /**
+     * الـ API يختار آيات الصفحة بترقيم طبعة أخرى، لكن كل كلمة تحمل رقم صفحتها وسطرها الصحيحين
+     * في مصحف المدينة. لذلك نجمع كلمات الصفحة وما يجاورها، ونأخذ ما رقم صفحته هو الصفحة المطلوبة.
+     */
     suspend fun page(p: Int): PageData = withContext(Dispatchers.IO) {
         pages[p] ?: run {
-            val f = File(root, "page_$p.json")
-            val cached = if (f.exists() && f.length() > 0) runCatching { parsePage(p, f.readText()) }.getOrNull() else null
-            val data = cached ?: run {
-                val json = String(httpBytes(pageUrl(p)), Charsets.UTF_8)
-                parsePage(p, json).also { writeAtomic(f, json.toByteArray()) }
+            val counts = runCatching { chapters().associate { it.id to it.versesCount } }.getOrDefault(emptyMap())
+            var range = 1
+            var data = assemble(p, range)
+            while (!isComplete(data, counts) && range < 3) {
+                range++
+                data = assemble(p, range)
             }
             pages[p] = data
             data
         }
+    }
+
+    private fun assemble(p: Int, range: Int): PageData {
+        val words = ((p - range)..(p + range)).filter { it in 1..PAGE_COUNT }
+            // الصفحات المجاورة مساعدة فقط: فشل تنزيل إحداها لا يمنع عرض الصفحة
+            .flatMap { if (it == p) rawPage(it) else runCatching { rawPage(it) }.getOrDefault(emptyList()) }
+            .filter { it.page == p }
+            .distinctBy { it.key }
+            .sortedWith(compareBy({ it.surah }, { it.ayah }, { it.position }))
+        require(words.isNotEmpty()) { "empty page" }
+        return PageData(p, words)
+    }
+
+    /** كل سطر فارغ يجب أن يكون موضع اسم سورة أو بسملة، وإلا فالبيانات ناقصة. */
+    private fun isComplete(d: PageData, counts: Map<Int, Int>): Boolean {
+        val total = if (d.page <= 2) 8 else 15
+        val lines = d.words.groupBy { it.line }
+        for (ln in 1..total) {
+            if (lines.containsKey(ln)) continue
+            val next = (ln + 1..total).firstOrNull { lines.containsKey(it) }
+            if (next != null) {
+                val f = lines.getValue(next).first()
+                if (!(f.ayah == 1 && f.position == 1)) return false
+            } else {
+                val last = d.words.last()
+                val endsSurah = counts[last.surah]?.let { last.ayah == it } ?: true
+                if (!endsSurah) return false
+            }
+        }
+        return true
+    }
+
+    private fun rawPage(p: Int): List<Word> {
+        raw[p]?.let { return it }
+        val f = File(root, "page_$p.json")
+        val cached = if (f.exists() && f.length() > 0) runCatching { parsePage(f.readText()) }.getOrNull() else null
+        val words = cached ?: run {
+            val json = String(httpBytes(pageUrl(p)), Charsets.UTF_8)
+            parsePage(json).also { writeAtomic(f, json.toByteArray()) }
+        }
+        raw[p] = words
+        return words
     }
 
     /** خط الصفحة؛ يرجع null إن تعذّر تنزيله فيُعرض النص العثماني العادي بدلًا منه. */
@@ -54,15 +106,18 @@ class QuranRepository(context: Context) {
         downloadOnce(File(fontsDir, "UthmanicHafs.ttf"), HAFS_FONT_URLS)
     }
 
+    @Volatile private var chaptersCache: List<Chapter>? = null
+
     suspend fun chapters(): List<Chapter> = withContext(Dispatchers.IO) {
+        chaptersCache?.let { return@withContext it }
         val f = File(root, "chapters.json")
         val json = if (f.exists() && f.length() > 0) f.readText()
         else String(httpBytes(CHAPTERS_URL), Charsets.UTF_8).also { writeAtomic(f, it.toByteArray()) }
         val arr = JSONObject(json).getJSONArray("chapters")
         (0 until arr.length()).map { i ->
             val c = arr.getJSONObject(i)
-            Chapter(c.getInt("id"), c.getString("name_arabic"), c.getJSONArray("pages").getInt(0))
-        }
+            Chapter(c.getInt("id"), c.getString("name_arabic"), c.getJSONArray("pages").getInt(0), c.getInt("verses_count"))
+        }.also { chaptersCache = it }
     }
 
     private fun downloadOnce(target: File, urls: List<String>): File? {
@@ -79,7 +134,7 @@ class QuranRepository(context: Context) {
         return null
     }
 
-    private fun parsePage(page: Int, json: String): PageData {
+    private fun parsePage(json: String): List<Word> {
         val verses = JSONObject(json).getJSONArray("verses")
         val words = ArrayList<Word>()
         for (i in 0 until verses.length()) {
@@ -97,11 +152,11 @@ class QuranRepository(context: Context) {
                     !w.isNull("text_uthmani") -> w.getString("text_uthmani")
                     else -> w.optString("text", "")
                 }
-                words += Word("$s:$a:$pos", s, a, pos, glyph, text, w.optInt("line_number", 0), type == "end")
+                words += Word("$s:$a:$pos", s, a, pos, glyph, text, w.optInt("page_number", 0), w.optInt("line_number", 0), type == "end")
             }
         }
         require(words.isNotEmpty()) { "empty page" }
-        return PageData(page, words)
+        return words
     }
 
     private fun httpBytes(url: String): ByteArray {
@@ -129,7 +184,7 @@ class QuranRepository(context: Context) {
         private const val CHAPTERS_URL = "$API/chapters?language=ar"
         private fun pageUrl(p: Int) =
             "$API/verses/by_page/$p?words=true&per_page=50&mushaf=1" +
-                "&word_fields=code_v2,text_qpc_hafs,line_number,page_number&fields=text_qpc_hafs"
+                "&word_fields=code_v2,text_qpc_hafs,page_number&fields=text_qpc_hafs" // line_number يأتي تلقائيًا بقيمة الطبعة الصحيحة؛ طلبه صراحةً يكرّره بقيمتين مختلفتين
 
         private val PAGE_FONT_URLS = listOf(
             "https://verses.quran.foundation/fonts/quran/hafs/v2/ttf/p{P}.ttf",
