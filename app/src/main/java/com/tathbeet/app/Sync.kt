@@ -115,6 +115,20 @@ class Sync(context: Context) {
         return id
     }
 
+    /** الشيخ: حالة كل دعواته (استعلام واحد، قراءة لكل مستند): معرّف الربط ← الحالة */
+    suspend fun fetchStatuses(): Map<String, String> {
+        val me = auth.currentUser?.uid ?: return emptyMap()
+        val snaps = links().whereEqualTo("teacherUid", me).get(Source.SERVER).await()
+        return snaps.documents.associate { it.id to it.getString("status").orEmpty() }
+    }
+
+    /** الشيخ: إعادة الدعوة بعد رفضها، بحذف المستند القديم وإنشاء دعوة جديدة قيد الموافقة */
+    suspend fun reinvite(teacherName: String, studentName: String, studentEmail: String): String? {
+        val id = linkIdFor(studentEmail) ?: return null
+        links().document(id).delete().await()
+        return createInvite(teacherName, studentName, studentEmail) { Log.e(TAG, "reinvite failed", it) }
+    }
+
     /**
      * الشيخ: إرسال ملف الطالب كاملًا (كتابة واحدة في العادة).
      * إن تجاوز الحجم حدّ المستند الواحد يُقسَّم على مستندات إضافية في links/{id}/parts.

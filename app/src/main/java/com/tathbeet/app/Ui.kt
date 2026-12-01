@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
@@ -765,7 +766,7 @@ private fun MistakesListSheet(mistakes: List<Mistake>, vm: AppViewModel, onDismi
 
 @Composable
 private fun SendBar(st: StudentProfile, syncReady: Boolean, signedIn: Boolean, onSend: () -> Unit, onSignIn: () -> Unit) {
-    if (!st.dirty && st.linkId.isNotEmpty()) return
+    if (!st.dirty && st.linkId.isNotEmpty() && st.status == "accepted") return
     Surface(color = Color(0xFFE0F2F1)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -773,11 +774,15 @@ private fun SendBar(st: StudentProfile, syncReady: Boolean, signedIn: Boolean, o
                     !syncReady -> "المزامنة غير مفعّلة؛ الأخطاء محفوظة على هذا الجهاز"
                     !signedIn -> "سجّل الدخول بحساب جوجل لإرسال أخطاء ${st.name} إليه"
                     st.linkId.isEmpty() -> "جارٍ تجهيز دعوة ${st.name}…"
+                    st.status == "declined" -> "رفض ${st.name} الدعوة. أعِد إرسالها من «الحسابات والربط»"
+                    st.status != "accepted" -> "بانتظار موافقة ${st.name} على الدعوة؛ أخطاؤه محفوظة هنا ولا تُرسَل قبل قبوله"
                     else -> "تعديلات لم تُرسَل إلى ${st.name}، وتُرسَل تلقائيًا عند الانتقال أو الخروج"
                 },
                 fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
-            if (syncReady) TextButton(onClick = if (signedIn) onSend else onSignIn) { Text(if (signedIn) "إرسال الآن" else "تسجيل الدخول") }
+            if (syncReady) TextButton(onClick = if (signedIn) onSend else onSignIn) {
+                Text(if (!signedIn) "تسجيل الدخول" else if (st.status != "accepted" && st.linkId.isNotEmpty()) "تحديث الحالة" else "إرسال الآن")
+            }
         }
     }
 }
@@ -793,7 +798,10 @@ private fun ProfilesSheet(
     onShareInvite: (StudentProfile) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
-    LaunchedEffect(Unit) { vm.refreshTeachers(force = false, minGapMs = 30_000) }
+    LaunchedEffect(Unit) {
+        vm.refreshTeachers(force = false, minGapMs = 30_000)
+        if (st.teacher) vm.refreshStatuses(force = false)
+    }
     val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
         LazyColumn(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
@@ -835,11 +843,16 @@ private fun ProfilesSheet(
                             s.name,
                             s.email + when {
                                 s.linkId.isEmpty() -> " • الدعوة لم تُرسَل بعد"
+                                s.status == "declined" -> " • رفض الدعوة"
+                                s.status != "accepted" -> " • بانتظار موافقة الطالب"
                                 s.dirty -> " • تعديلات لم تُرسَل"
                                 else -> ""
                             },
                             st.current == s.id,
                         ) { vm.switchProfile(s.id); onDismiss() }
+                    }
+                    if (s.linkId.isNotEmpty() && s.status != "accepted") {
+                        IconButton(onClick = { vm.reinviteStudent(s.id) }) { Icon(Icons.Default.Refresh, "إعادة الدعوة") }
                     }
                     IconButton(onClick = { onShareInvite(s) }) { Icon(Icons.Default.Share, "إرسال دعوة") }
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
