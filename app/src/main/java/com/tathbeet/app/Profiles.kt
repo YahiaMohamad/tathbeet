@@ -26,7 +26,14 @@ data class StudentProfile(
 )
 
 /** شيخ يُسمِّع له المستخدم (المستخدم هنا هو الطالب) */
-data class TeacherLink(val linkId: String, val teacherName: String, val updatedAt: Long = 0)
+data class TeacherLink(
+    val linkId: String,
+    val teacherName: String,
+    val updatedAt: Long = 0,
+    val teacherEmail: String = "",
+    /** pending / accepted / declined */
+    val status: String = "accepted",
+)
 
 data class ProfileState(
     val myName: String = "",
@@ -64,7 +71,7 @@ class ProfileRepo(context: Context) {
             s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts).put("status", it.status)) }
         })
         o.put("teachers", JSONArray().apply {
-            s.teachers.forEach { put(JSONObject().put("linkId", it.linkId).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt)) }
+            s.teachers.forEach { put(JSONObject().put("linkId", it.linkId).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt).put("teacherEmail", it.teacherEmail).put("status", it.status)) }
         })
         file.writeText(o.toString())
     }
@@ -84,7 +91,7 @@ class ProfileRepo(context: Context) {
                 StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"), it.optString("status", "pending"))
             },
             teachers = (0 until te.length()).map { te.getJSONObject(it) }.map {
-                TeacherLink(it.optString("linkId", ""), it.optString("teacherName", ""), it.optLong("updatedAt"))
+                TeacherLink(it.optString("linkId", ""), it.optString("teacherName", ""), it.optLong("updatedAt"), it.optString("teacherEmail", ""), it.optString("status", "accepted"))
             },
         ).let { s -> if (s.current != SELF && s.students.none { it.id == s.current }) s.copy(current = SELF) else s }
     }.getOrDefault(ProfileState())

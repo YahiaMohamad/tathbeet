@@ -98,7 +98,7 @@ fun MainScreen(vm: AppViewModel) {
     val profileState by vm.profiles.state.collectAsState()
     var showProfiles by remember { mutableStateOf(false) }
     var showDashboard by remember { mutableStateOf(false) }
-    var showAddStudent by remember { mutableStateOf(false) }
+    var showAddTeacher by remember { mutableStateOf(false) }
     val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
     var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
     // التحديد بالسحب مثل واتساب: ضغطة مطوّلة على كلمة ثم سحب الإصبع على ما بعدها
@@ -270,13 +270,12 @@ fun MainScreen(vm: AppViewModel) {
     if (showProfiles) ProfilesSheet(
         vm, profileState,
         onDismiss = { showProfiles = false },
-        onAddStudent = { showProfiles = false; showAddStudent = true },
+        onAddTeacher = { showProfiles = false; showAddTeacher = true },
         onSignIn = { vm.signIn(ctx) },
         onSignOut = { vm.signOut(ctx) },
-        onShareInvite = { ctx.startActivity(vm.inviteIntent(it)) },
     )
-    if (showAddStudent) AddStudentDialog(onDismiss = { showAddStudent = false }) { name, email ->
-        if (vm.addStudent(name, email)) showAddStudent = false
+    if (showAddTeacher) AddTeacherDialog(onDismiss = { showAddTeacher = false }) { email ->
+        if (vm.addTeacher(email)) showAddTeacher = false
     }
     // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
     var skipLogin by rememberSaveable { mutableStateOf(false) }
@@ -291,19 +290,18 @@ fun MainScreen(vm: AppViewModel) {
             // «لاحقًا» (0): تظهر الخيارات كلها حتى يختار من «الحسابات والربط»
             vm.chooseRole(student = role == 1 || role == 3 || role == 0, teacher = role == 2 || role == 3 || role == 0)
             when (role) {
-                1, 3 -> showProfiles = true
-                2 -> showAddStudent = true
+                1, 2, 3 -> showProfiles = true
             }
         },
     )
-    // دعوة شيخ بانتظار القبول
-    val invite = vm.invites.firstOrNull()
-    if (invite != null && profileState.roleChosen) AlertDialog(
+    // طلب انضمام من طالب بانتظار قرار الشيخ
+    val request = vm.requests.firstOrNull()
+    if (request != null && profileState.roleChosen && profileState.teacher && !needLogin) AlertDialog(
         onDismissRequest = {},
-        title = { Text("دعوة من الشيخ ${invite.teacherName}") },
-        text = { Text("يريد الشيخ ${invite.teacherName} (${invite.teacherEmail}) ربط حسابك بملفك عنده، فتصلك أخطاؤك وتقدّمك في كل مرة يرسلها. هل تقبل؟") },
-        confirmButton = { TextButton(onClick = { vm.respondToInvite(invite, true) }) { Text("قبول") } },
-        dismissButton = { TextButton(onClick = { vm.respondToInvite(invite, false) }) { Text("رفض") } },
+        title = { Text("طلب انضمام من ${request.studentName.ifBlank { request.studentEmail }}") },
+        text = { Text("يطلب الطالب ${request.studentName} (${request.studentEmail}) أن يحفظ عندك، فتُنشأ له صفحة ملف عندك وتصله أخطاؤه وتقدّمه. هل تقبل؟") },
+        confirmButton = { TextButton(onClick = { vm.answerRequest(request, true) }) { Text("قبول") } },
+        dismissButton = { TextButton(onClick = { vm.answerRequest(request, false) }) { Text("رفض") } },
     )
 }
 
@@ -792,15 +790,15 @@ private fun ProfilesSheet(
     vm: AppViewModel,
     st: ProfileState,
     onDismiss: () -> Unit,
-    onAddStudent: () -> Unit,
+    onAddTeacher: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
-    onShareInvite: (StudentProfile) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
+    var confirmUnlink by remember { mutableStateOf<TeacherLink?>(null) }
     LaunchedEffect(Unit) {
         vm.refreshTeachers(force = false, minGapMs = 30_000)
-        if (st.teacher) vm.refreshStatuses(force = false)
+        if (st.teacher) vm.refreshRequests(force = false, minGapMs = 30_000)
     }
     val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
@@ -814,8 +812,7 @@ private fun ProfilesSheet(
                             !vm.sync.ready -> Text("المزامنة بين الأجهزة غير مفعّلة في هذا الإصدار.", fontSize = 12.sp, color = Color.Gray)
                             vm.accountEmail.isNotEmpty() -> {
                                 Text(vm.accountEmail, fontSize = 14.sp)
-                                if (st.student) Text("أعطِ هذا الإيميل لشيخك ليضيفك طالبًا.", fontSize = 11.sp, color = Color.Gray)
-                                if (st.teacher) Text("يدخل طالبك بالإيميل الذي كتبتَه له ليصله ملفه.", fontSize = 11.sp, color = Color.Gray)
+                                if (st.teacher) Text("يكتب طالبك هذا الإيميل ليطلب أن يحفظ عندك.", fontSize = 11.sp, color = Color.Gray)
                                 TextButton(onClick = onSignOut, contentPadding = PaddingValues(0.dp)) { Text("تسجيل الخروج") }
                             }
                             else -> {
@@ -836,7 +833,7 @@ private fun ProfilesSheet(
                 ProfileRow("مصحفي", if (st.student) "أخطائي وما يرسله لي مشايخي" else "أخطائي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
                 if (st.teacher) Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
             }
-            items(if (st.teacher) st.students.filter { it.status == "accepted" } else emptyList(), key = { it.id }) { s ->
+            items(if (st.teacher) st.students else emptyList(), key = { it.id }) { s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         ProfileRow(
@@ -848,69 +845,64 @@ private fun ProfilesSheet(
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
                 }
             }
-            val sent = if (st.teacher) st.students.filter { it.status != "accepted" } else emptyList()
-            if (sent.isNotEmpty()) {
-                item { Text("دعوات مُرسَلة", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
-                items(sent, key = { "sent" + it.id }) { s ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                            Text(s.name, fontWeight = FontWeight.Medium)
-                            Text(
-                                s.email + when {
-                                    s.linkId.isEmpty() -> " • لم تُرسَل بعد"
-                                    s.status == "declined" -> " • رفض الدعوة"
-                                    else -> " • بانتظار موافقته"
-                                },
-                                fontSize = 12.sp, color = Color.Gray,
-                            )
+            if (st.teacher && vm.requests.isNotEmpty()) {
+                item { Text("طلبات انضمام", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
+                items(vm.requests, key = { "req" + it.id }) { r ->
+                    Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(r.studentName.ifBlank { r.studentEmail }, fontWeight = FontWeight.SemiBold)
+                            Text(r.studentEmail, fontSize = 12.sp, color = Color.Gray)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                Button(onClick = { vm.answerRequest(r, true) }) { Text("قبول") }
+                                OutlinedButton(onClick = { vm.answerRequest(r, false) }) { Text("رفض") }
+                            }
                         }
-                        if (s.linkId.isNotEmpty()) IconButton(onClick = { vm.reinviteStudent(s.id) }) { Icon(Icons.Default.Refresh, "إعادة الدعوة") }
-                        IconButton(onClick = { onShareInvite(s) }) { Icon(Icons.Default.Share, "إرسال الدعوة") }
-                        IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "إلغاء الدعوة", tint = Color.Gray) }
                     }
                 }
             }
             item {
-                if (st.teacher) OutlinedButton(onClick = onAddStudent, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة طالب") }
                 if (st.student) Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-                if (st.student && st.teachers.isEmpty() && vm.invites.isEmpty()) {
-                    Text("لا يوجد شيخ مرتبط بحسابك. إن أضافك شيخ بإيميلك فستصلك دعوة عند فتح التطبيق.", fontSize = 13.sp, color = Color.Gray)
-                }
-            }
-            items(if (st.student) vm.invites else emptyList(), key = { "inv" + it.id }) { r ->
-                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("دعوة من الشيخ ${r.teacherName}", fontWeight = FontWeight.SemiBold)
-                        Text(r.teacherEmail, fontSize = 12.sp, color = Color.Gray)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                            Button(onClick = { vm.respondToInvite(r, true) }) { Text("قبول") }
-                            OutlinedButton(onClick = { vm.respondToInvite(r, false) }) { Text("رفض") }
-                        }
-                    }
+                if (st.student && st.teachers.isEmpty()) {
+                    Text("اكتب إيميل جوجل الخاص بشيخك ليصله طلبك، فإذا قبِل وصلتك أخطاؤك وتقدّمك.", fontSize = 13.sp, color = Color.Gray)
                 }
             }
             items(if (st.student) st.teachers else emptyList(), key = { it.linkId }) { t ->
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Paper),
-                    headlineContent = { Text("الشيخ ${t.teacherName}") },
-                    supportingContent = {
-                        Text(if (t.updatedAt > 0) "آخر تحديث: ${fmt.format(java.util.Date(t.updatedAt))}" else "لم يرسل شيئًا بعد", fontSize = 12.sp)
-                    },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text(if (t.teacherName.isNotBlank()) "الشيخ ${t.teacherName}" else t.teacherEmail, fontWeight = FontWeight.Medium)
+                        Text(
+                            when {
+                                t.status == "pending" -> "${t.teacherEmail} • بانتظار قبول الشيخ"
+                                t.status == "declined" -> "${t.teacherEmail} • رفض الطلب"
+                                t.updatedAt > 0 -> "آخر تحديث: ${fmt.format(java.util.Date(t.updatedAt))}"
+                                else -> "لم يرسل شيئًا بعد"
+                            },
+                            fontSize = 12.sp, color = Color.Gray,
+                        )
+                    }
+                    if (t.status == "declined") IconButton(onClick = { vm.reRequestTeacher(t.linkId) }) { Icon(Icons.Default.Refresh, "إعادة الطلب") }
+                    IconButton(onClick = { confirmUnlink = t }) { Icon(Icons.Default.Delete, if (t.status == "accepted") "فصل الشيخ" else "إلغاء الطلب", tint = Color.Gray) }
+                }
             }
             item {
-                if (st.student && vm.accountEmail.isNotEmpty()) OutlinedButton(
-                    onClick = { vm.refreshTeachers(force = true) }, enabled = !vm.refreshing,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),
-                ) { Text(if (vm.refreshing) "جارٍ التحديث…" else "تحديث ما أرسله المشايخ") }
+                if (st.student) OutlinedButton(onClick = onAddTeacher, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة شيخ") }
             }
         }
+    }
+    confirmUnlink?.let { t ->
+        AlertDialog(
+            onDismissRequest = { confirmUnlink = null },
+            title = { Text(if (t.status == "accepted") "فصل الشيخ؟" else "إلغاء الطلب؟") },
+            text = { Text(if (t.status == "accepted") "تُحذف الأخطاء الواردة منه من هذا الجهاز ويُفصل ارتباطك به." else "يُحذف الطلب ولا يصل الشيخ بعد ذلك.") },
+            confirmButton = { TextButton(onClick = { vm.unlinkTeacher(t.linkId); confirmUnlink = null }) { Text("نعم") } },
+            dismissButton = { TextButton(onClick = { confirmUnlink = null }) { Text("إلغاء") } },
+        )
     }
     confirmDelete?.let { s ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text(if (s.status == "accepted") "حذف الطالب ${s.name}؟" else "إلغاء دعوة ${s.name}؟") },
-            text = { Text(if (s.status == "accepted") "تُحذف أخطاؤه وجلساته من هذا الجهاز." else "تُحذف الدعوة ولا تصله بعد ذلك.") },
+            title = { Text("حذف الطالب ${s.name}؟") },
+            text = { Text("تُحذف أخطاؤه وجلساته من هذا الجهاز ويُفصل ارتباطه بك.") },
             confirmButton = { TextButton(onClick = { vm.deleteStudent(s.id); confirmDelete = null }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("إلغاء") } },
         )
@@ -934,23 +926,21 @@ private fun ProfileRow(title: String, subtitle: String, selected: Boolean, onCli
 }
 
 @Composable
-private fun AddStudentDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+private fun AddTeacherDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var email by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إضافة طالب") },
+        title = { Text("إضافة شيخ") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("اسم الطالب") }, singleLine = true)
                 OutlinedTextField(
-                    email, { email = it }, label = { Text("إيميل جوجل للطالب") }, singleLine = true,
+                    email, { email = it }, label = { Text("إيميل جوجل للشيخ") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 )
-                Text("يجب أن يدخل الطالب التطبيق بهذا الإيميل نفسه ليصله ملفه.", fontSize = 12.sp, color = Color.Gray)
+                Text("يصل الشيخَ طلبُك عند فتحه التطبيق بهذا الإيميل، فإذا قبِل ظهرتَ في «طلابي» عنده.", fontSize = 12.sp, color = Color.Gray)
             }
         },
-        confirmButton = { TextButton(onClick = { onAdd(name, email) }, enabled = name.isNotBlank() && email.isNotBlank()) { Text("إضافة") } },
+        confirmButton = { TextButton(onClick = { onAdd(email) }, enabled = email.isNotBlank()) { Text("إرسال الطلب") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
     )
 }
