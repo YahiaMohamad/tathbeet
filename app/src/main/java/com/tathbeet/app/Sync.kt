@@ -122,6 +122,9 @@ class Sync(context: Context) {
         return snaps.documents.associate { it.id to it.getString("status").orEmpty() }
     }
 
+    /** الشيخ: إلغاء دعوة لم تُقبل بعد (حذف مستند الربط) */
+    suspend fun cancelInvite(linkId: String) { links().document(linkId).delete().await() }
+
     /** الشيخ: إعادة الدعوة بعد رفضها، بحذف المستند القديم وإنشاء دعوة جديدة قيد الموافقة */
     suspend fun reinvite(teacherName: String, studentName: String, studentEmail: String): String? {
         val id = linkIdFor(studentEmail) ?: return null
