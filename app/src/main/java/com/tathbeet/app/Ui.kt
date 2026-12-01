@@ -811,7 +811,8 @@ private fun ProfilesSheet(
                             }
                             else -> {
                                 Text("سجّل الدخول بحساب جوجل لتربط حسابك بالشيخ أو بطلابك.", fontSize = 12.sp, color = Color.Gray)
-                                Button(onClick = onSignIn, enabled = vm.sync.googleReady, modifier = Modifier.padding(top = 6.dp)) { Text("الدخول بحساب جوجل") }
+                                Button(onClick = onSignIn, enabled = vm.sync.googleReady && !vm.signingIn, modifier = Modifier.padding(top = 6.dp)) { Text(if (vm.signingIn) "جارٍ تسجيل الدخول…" else "الدخول بحساب جوجل") }
+                                vm.signInError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
                             }
                         }
                     }
