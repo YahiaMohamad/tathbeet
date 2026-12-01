@@ -97,7 +97,6 @@ fun MainScreen(vm: AppViewModel) {
     var showProfiles by remember { mutableStateOf(false) }
     var showDashboard by remember { mutableStateOf(false) }
     var showAddStudent by remember { mutableStateOf(false) }
-    var showJoin by remember { mutableStateOf(false) }
     val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
     var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
     // التحديد بالسحب مثل واتساب: ضغطة مطوّلة على كلمة ثم سحب الإصبع على ما بعدها
@@ -172,7 +171,7 @@ fun MainScreen(vm: AppViewModel) {
         },
         bottomBar = {
             Column {
-                profileState.currentStudent?.let { st -> SendBar(st, vm.sync.ready, onSend = { vm.sendNow() }) }
+                profileState.currentStudent?.let { st -> SendBar(st, vm.sync.ready, vm.accountEmail.isNotEmpty(), onSend = { vm.sendNow() }, onSignIn = { vm.signIn(ctx) }) }
                 BottomStrip(vm.downloadProgress)
             }
         },
@@ -270,22 +269,30 @@ fun MainScreen(vm: AppViewModel) {
         vm, profileState,
         onDismiss = { showProfiles = false },
         onAddStudent = { showProfiles = false; showAddStudent = true },
-        onJoin = { showProfiles = false; showJoin = true },
-        onShareCode = { ctx.startActivity(vm.shareCodeIntent(it)) },
+        onSignIn = { vm.signIn(ctx) },
+        onSignOut = { vm.signOut(ctx) },
+        onShareInvite = { ctx.startActivity(vm.inviteIntent(it)) },
     )
-    if (showAddStudent) AddStudentDialog(profileState.myName, onDismiss = { showAddStudent = false }) { name, myName ->
-        vm.addStudent(name, myName); showAddStudent = false
+    if (showAddStudent) AddStudentDialog(onDismiss = { showAddStudent = false }) { name, email ->
+        if (vm.addStudent(name, email)) showAddStudent = false
     }
-    if (showJoin) JoinDialog(onDismiss = { showJoin = false }) { code -> vm.joinTeacher(code) { showJoin = false } }
     if (!profileState.roleChosen) RoleDialog(
         onChoose = { role ->
             vm.chooseRole()
             when (role) {
-                1 -> showJoin = true
+                1, 3 -> showProfiles = true
                 2 -> showAddStudent = true
-                3 -> showProfiles = true
             }
         },
+    )
+    // دعوة شيخ بانتظار القبول
+    val invite = vm.invites.firstOrNull()
+    if (invite != null && profileState.roleChosen) AlertDialog(
+        onDismissRequest = {},
+        title = { Text("دعوة من الشيخ ${invite.teacherName}") },
+        text = { Text("يريد الشيخ ${invite.teacherName} (${invite.teacherEmail}) ربط حسابك بملفك عنده، فتصلك أخطاؤك وتقدّمك في كل مرة يرسلها. هل تقبل؟") },
+        confirmButton = { TextButton(onClick = { vm.respondToInvite(invite, true) }) { Text("قبول") } },
+        dismissButton = { TextButton(onClick = { vm.respondToInvite(invite, false) }) { Text("رفض") } },
     )
 }
 
@@ -747,19 +754,20 @@ private fun MistakesListSheet(mistakes: List<Mistake>, vm: AppViewModel, onDismi
 // ======================= الحسابات والربط =======================
 
 @Composable
-private fun SendBar(st: StudentProfile, syncReady: Boolean, onSend: () -> Unit) {
-    if (!st.dirty && st.code.isNotEmpty()) return
+private fun SendBar(st: StudentProfile, syncReady: Boolean, signedIn: Boolean, onSend: () -> Unit, onSignIn: () -> Unit) {
+    if (!st.dirty && st.linkId.isNotEmpty()) return
     Surface(color = Color(0xFFE0F2F1)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 when {
-                    !syncReady -> "المزامنة غير مفعّلة بعد؛ الأخطاء محفوظة على هذا الجهاز"
-                    st.code.isEmpty() -> "لم يُنشأ كود الربط لهذا الطالب بعد"
+                    !syncReady -> "المزامنة غير مفعّلة؛ الأخطاء محفوظة على هذا الجهاز"
+                    !signedIn -> "سجّل الدخول بحساب جوجل لإرسال أخطاء ${st.name} إليه"
+                    st.linkId.isEmpty() -> "جارٍ تجهيز دعوة ${st.name}…"
                     else -> "تعديلات لم تُرسَل إلى ${st.name}، وتُرسَل تلقائيًا عند الانتقال أو الخروج"
                 },
                 fontSize = 12.sp, modifier = Modifier.weight(1f),
             )
-            if (syncReady) TextButton(onClick = onSend) { Text(if (st.code.isEmpty()) "إنشاء الكود" else "إرسال الآن") }
+            if (syncReady) TextButton(onClick = if (signedIn) onSend else onSignIn) { Text(if (signedIn) "إرسال الآن" else "تسجيل الدخول") }
         }
     }
 }
@@ -770,17 +778,34 @@ private fun ProfilesSheet(
     st: ProfileState,
     onDismiss: () -> Unit,
     onAddStudent: () -> Unit,
-    onJoin: () -> Unit,
-    onShareCode: (StudentProfile) -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onShareInvite: (StudentProfile) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
+    val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
         LazyColumn(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
             item {
-                if (!vm.sync.ready) Text(
-                    "المزامنة بين الأجهزة غير مفعّلة في هذا الإصدار بعد؛ يمكنك إنشاء ملفات الطلاب والتسجيل عليها الآن، وتُرسَل حين تُفعَّل.",
-                    fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 8.dp),
-                )
+                // الحساب
+                Surface(shape = RoundedCornerShape(10.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("الحساب", fontWeight = FontWeight.Bold)
+                        when {
+                            !vm.sync.ready -> Text("المزامنة بين الأجهزة غير مفعّلة في هذا الإصدار.", fontSize = 12.sp, color = Color.Gray)
+                            vm.accountEmail.isNotEmpty() -> {
+                                Text(vm.accountEmail, fontSize = 14.sp)
+                                Text("يدخل الطالب بهذا الإيميل نفسه ليصله ملفه من الشيخ.", fontSize = 11.sp, color = Color.Gray)
+                                TextButton(onClick = onSignOut, contentPadding = PaddingValues(0.dp)) { Text("تسجيل الخروج") }
+                            }
+                            else -> {
+                                Text("سجّل الدخول بحساب جوجل لتربط حسابك بالشيخ أو بطلابك.", fontSize = 12.sp, color = Color.Gray)
+                                Button(onClick = onSignIn, enabled = vm.sync.googleReady, modifier = Modifier.padding(top = 6.dp)) { Text("الدخول بحساب جوجل") }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 ProfileRow("مصحفي", "أخطائي وما يرسله لي مشايخي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
                 Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
             }
@@ -789,25 +814,38 @@ private fun ProfilesSheet(
                     Box(Modifier.weight(1f)) {
                         ProfileRow(
                             s.name,
-                            when {
-                                s.code.isNotEmpty() -> "كود الربط: ${LinkCode.display(s.code)}" + if (s.dirty) " • لم يُرسَل" else ""
-                                else -> "بلا كود ربط بعد"
+                            s.email + when {
+                                s.linkId.isEmpty() -> " • الدعوة لم تُرسَل بعد"
+                                s.dirty -> " • تعديلات لم تُرسَل"
+                                else -> ""
                             },
                             st.current == s.id,
                         ) { vm.switchProfile(s.id); onDismiss() }
                     }
-                    if (s.code.isNotEmpty()) IconButton(onClick = { onShareCode(s) }) { Icon(Icons.Default.Share, "إرسال الكود") }
-                    else if (vm.sync.ready) TextButton(onClick = { vm.createCode(s.id) }) { Text("إنشاء كود") }
+                    IconButton(onClick = { onShareInvite(s) }) { Icon(Icons.Default.Share, "إرسال دعوة") }
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
                 }
             }
             item {
                 OutlinedButton(onClick = onAddStudent, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة طالب") }
                 Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-                if (st.teachers.isEmpty()) Text("لم تربط حسابك بشيخ بعد", fontSize = 13.sp, color = Color.Gray)
+                if (st.teachers.isEmpty() && vm.invites.isEmpty()) {
+                    Text("لا يوجد شيخ مرتبط بحسابك. إن أضافك شيخ بإيميلك فستصلك دعوة عند فتح التطبيق.", fontSize = 13.sp, color = Color.Gray)
+                }
             }
-            items(st.teachers, key = { it.code }) { t ->
-                val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
+            items(vm.invites, key = { "inv" + it.id }) { r ->
+                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("دعوة من الشيخ ${r.teacherName}", fontWeight = FontWeight.SemiBold)
+                        Text(r.teacherEmail, fontSize = 12.sp, color = Color.Gray)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            Button(onClick = { vm.respondToInvite(r, true) }) { Text("قبول") }
+                            OutlinedButton(onClick = { vm.respondToInvite(r, false) }) { Text("رفض") }
+                        }
+                    }
+                }
+            }
+            items(st.teachers, key = { it.linkId }) { t ->
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Paper),
                     headlineContent = { Text("الشيخ ${t.teacherName}") },
@@ -817,12 +855,10 @@ private fun ProfilesSheet(
                 )
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)) {
-                    OutlinedButton(onClick = onJoin, modifier = Modifier.weight(1f)) { Text("الربط بشيخ") }
-                    if (st.teachers.isNotEmpty()) OutlinedButton(onClick = { vm.refreshTeachers(force = true) }, enabled = !vm.refreshing) {
-                        Text(if (vm.refreshing) "جارٍ التحديث…" else "تحديث")
-                    }
-                }
+                if (vm.accountEmail.isNotEmpty()) OutlinedButton(
+                    onClick = { vm.refreshTeachers(force = true) }, enabled = !vm.refreshing,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),
+                ) { Text(if (vm.refreshing) "جارٍ التحديث…" else "تحديث ما أرسله المشايخ") }
             }
         }
     }
@@ -854,43 +890,23 @@ private fun ProfileRow(title: String, subtitle: String, selected: Boolean, onCli
 }
 
 @Composable
-private fun AddStudentDialog(myName: String, onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+private fun AddStudentDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    var mine by remember { mutableStateOf(myName) }
+    var email by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("إضافة طالب") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("اسم الطالب") }, singleLine = true)
-                if (myName.isBlank()) OutlinedTextField(mine, { mine = it }, label = { Text("اسمك كما يظهر للطالب") }, singleLine = true)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onAdd(name, mine) }, enabled = name.isNotBlank() && mine.isNotBlank()) { Text("إضافة") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
-    )
-}
-
-@Composable
-private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
-    var code by remember { mutableStateOf("") }
-    val clean = LinkCode.normalize(code)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("الربط بشيخ") },
-        text = {
-            Column {
-                Text("اكتب الكود الذي أرسله لك الشيخ (ستة حروف).", fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    code, { code = it }, singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(fontSize = 22.sp, textAlign = TextAlign.Center),
-                    placeholder = { Text("ب ت ك ن س ر", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.LightGray) },
+                    email, { email = it }, label = { Text("إيميل جوجل للطالب") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 )
-                if (clean.isNotEmpty()) Text(LinkCode.display(clean), Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, color = SelectColor)
+                Text("يجب أن يدخل الطالب التطبيق بهذا الإيميل نفسه ليصله ملفه.", fontSize = 12.sp, color = Color.Gray)
             }
         },
-        confirmButton = { TextButton(onClick = { onJoin(code) }, enabled = clean.length == LinkCode.LENGTH) { Text("ربط") } },
+        confirmButton = { TextButton(onClick = { onAdd(name, email) }, enabled = name.isNotBlank() && email.isNotBlank()) { Text("إضافة") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
     )
 }
