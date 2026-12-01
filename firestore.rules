@@ -1,52 +1,51 @@
 rules_version = '2';
 // قواعد حماية تطبيق «تثبيت الحفظ»
-// links/{uid الشيخ}_{إيميل الطالب}: مستند واحد لكل (شيخ، طالب).
-// الشيخ وحده يكتب الأخطاء والجلسات، والطالب (بإيميل جوجل الموثَّق) يقرأ ويقبل أو يرفض فقط.
+// links/{uid الطالب}_{إيميل الشيخ}: مستند واحد لكل (طالب، شيخ).
+// الطالب ينشئ الطلب بإيميل الشيخ، والشيخ (بإيميله الموثَّق) يقبل أو يرفض ويكتب الأخطاء والجلسات.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /links/{linkId} {
-      // الشيخ ينشئ دعوة باسمه فقط، ومعرّف المستند يبدأ بـ uid الشيخ
+      // الطالب ينشئ طلبًا باسمه فقط، ومعرّف المستند يبدأ بـ uid الطالب
       allow create: if request.auth != null
         && request.auth.token.email_verified == true
-        && request.resource.data.teacherUid == request.auth.uid
+        && request.resource.data.studentUid == request.auth.uid
+        && request.resource.data.studentEmail == request.auth.token.email
         && linkId.matches(request.auth.uid + '_.*')
         && request.resource.data.status == 'pending'
-        && !('studentUid' in request.resource.data);
+        && request.resource.data.teacherUid == '';
 
-      // القراءة: الشيخ صاحب المستند، أو الطالب المدعو بإيميله الموثَّق
-      allow get: if request.auth != null && (
-        resource.data.teacherUid == request.auth.uid
+      // القراءة والاستعلام: الطالب صاحب الطلب، أو الشيخ المطلوب بإيميله الموثَّق
+      allow get, list: if request.auth != null && (
+        resource.data.studentUid == request.auth.uid
         || (request.auth.token.email_verified == true
-            && resource.data.studentEmail == request.auth.token.email));
+            && resource.data.teacherEmail == request.auth.token.email));
 
-      // قائمة مستندات الطالب (استعلام studentEmail == إيميله) أو مستندات الشيخ
-      allow list: if request.auth != null && (
-        resource.data.teacherUid == request.auth.uid
+      // الشيخ فقط يحدّث: المحتوى، أو القبول/الرفض
+      allow update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && resource.data.teacherEmail == request.auth.token.email
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['data', 'sessions', 'count', 'parts', 'v', 'updatedAt', 'teacherName', 'teacherUid', 'status'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
+            || request.resource.data.status in ['accepted', 'declined'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherUid'])
+            || request.resource.data.teacherUid == request.auth.uid);
+
+      // الحذف: الطالب (يلغي طلبه) أو الشيخ (يفصل الطالب)
+      allow delete: if request.auth != null && (
+        resource.data.studentUid == request.auth.uid
         || (request.auth.token.email_verified == true
-            && resource.data.studentEmail == request.auth.token.email));
-
-      allow update: if request.auth != null && (
-        // الشيخ يحدّث المحتوى فقط
-        (resource.data.teacherUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['data', 'sessions', 'count', 'parts', 'v', 'updatedAt', 'teacherName', 'studentName']))
-        // الطالب يقبل أو يرفض فقط
-        || (request.auth.token.email_verified == true
-          && resource.data.studentEmail == request.auth.token.email
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentUid', 'status'])
-          && request.resource.data.studentUid == request.auth.uid
-          && request.resource.data.status in ['accepted', 'declined']));
-
-      allow delete: if request.auth != null && resource.data.teacherUid == request.auth.uid;
+            && resource.data.teacherEmail == request.auth.token.email));
 
       // أجزاء إضافية للملفات الكبيرة جدًا فقط
       match /parts/{n} {
         allow read: if request.auth != null && (
-          get(/databases/$(database)/documents/links/$(linkId)).data.teacherUid == request.auth.uid
+          get(/databases/$(database)/documents/links/$(linkId)).data.studentUid == request.auth.uid
           || (request.auth.token.email_verified == true
-              && get(/databases/$(database)/documents/links/$(linkId)).data.studentEmail == request.auth.token.email));
+              && get(/databases/$(database)/documents/links/$(linkId)).data.teacherEmail == request.auth.token.email));
         allow write: if request.auth != null
-          && get(/databases/$(database)/documents/links/$(linkId)).data.teacherUid == request.auth.uid;
+          && request.auth.token.email_verified == true
+          && get(/databases/$(database)/documents/links/$(linkId)).data.teacherEmail == request.auth.token.email;
       }
     }
   }

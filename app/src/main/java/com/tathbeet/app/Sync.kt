@@ -93,21 +93,18 @@ class Sync(context: Context) {
         runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
     }
 
-    // ---------- الشيخ ----------
-    /** معرّف المستند: محسوب من (uid الشيخ + إيميل الطالب) فلا حاجة لانتظار الشبكة لمعرفته */
-    fun linkIdFor(studentEmail: String): String? = auth.currentUser?.uid?.let { "${it}_$studentEmail" }
+    // ---------- الطالب: طلب الانضمام لشيخ ----------
+    /** معرّف المستند: (uid الطالب + إيميل الشيخ)، فلا حاجة لانتظار الشبكة لمعرفته */
+    fun linkIdFor(teacherEmail: String): String? = auth.currentUser?.uid?.let { "${it}_$teacherEmail" }
 
-    /**
-     * الشيخ: إنشاء دعوة لطالب. يحفظ Firestore الكتابة على الجهاز ويرسلها حين يتوفر الاتصال.
-     * يُرجع معرّف المستند، أو null إن لم يكن المستخدم مسجّلًا.
-     */
-    fun createInvite(teacherName: String, studentName: String, studentEmail: String, onError: (Throwable) -> Unit): String? {
+    /** الطالب: إنشاء طلب لشيخ بإيميله. يُرجع معرّف المستند، أو null إن لم يكن مسجّلًا. */
+    fun requestTeacher(studentName: String, teacherEmail: String, onError: (Throwable) -> Unit): String? {
         val me = auth.currentUser ?: return null
-        val id = linkIdFor(studentEmail) ?: return null
+        val id = linkIdFor(teacherEmail) ?: return null
         links().document(id).set(
             mapOf(
-                "teacherUid" to me.uid, "teacherName" to teacherName, "teacherEmail" to email,
-                "studentEmail" to studentEmail, "studentName" to studentName,
+                "studentUid" to me.uid, "studentEmail" to email, "studentName" to studentName,
+                "teacherEmail" to teacherEmail, "teacherUid" to "", "teacherName" to "",
                 "status" to "pending", "v" to FORMAT_VERSION, "data" to "", "sessions" to "", "count" to 0, "parts" to 0,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
@@ -115,21 +112,34 @@ class Sync(context: Context) {
         return id
     }
 
-    /** الشيخ: حالة كل دعواته (استعلام واحد، قراءة لكل مستند): معرّف الربط ← الحالة */
-    suspend fun fetchStatuses(): Map<String, String> {
-        val me = auth.currentUser?.uid ?: return emptyMap()
-        val snaps = links().whereEqualTo("teacherUid", me).get(Source.SERVER).await()
-        return snaps.documents.associate { it.id to it.getString("status").orEmpty() }
+    /** حذف مستند الربط (إلغاء طلب، أو فصل شيخ/طالب) */
+    suspend fun deleteLink(linkId: String) { links().document(linkId).delete().await() }
+
+    /** الطالب: إعادة الطلب بعد رفضه، بحذف القديم وإنشاء طلب جديد */
+    suspend fun reRequest(studentName: String, teacherEmail: String): String? {
+        val id = linkIdFor(teacherEmail) ?: return null
+        runCatching { links().document(id).delete().await() }
+        return requestTeacher(studentName, teacherEmail) { Log.e(TAG, "re-request failed", it) }
     }
 
-    /** الشيخ: إلغاء دعوة لم تُقبل بعد (حذف مستند الربط) */
-    suspend fun cancelInvite(linkId: String) { links().document(linkId).delete().await() }
+    // ---------- الشيخ ----------
+    /** الشيخ: الطلبات التي بانتظار قراره فقط (قراءة لكل طلب معلَّق، ولا شيء غير ذلك) */
+    suspend fun fetchRequests(): List<Remote> {
+        if (!signedIn || email.isEmpty()) return emptyList()
+        val snaps = links().whereEqualTo("teacherEmail", email).whereEqualTo("status", "pending").get(Source.SERVER).await()
+        return snaps.documents.map { it.toRemote() }
+    }
 
-    /** الشيخ: إعادة الدعوة بعد رفضها، بحذف المستند القديم وإنشاء دعوة جديدة قيد الموافقة */
-    suspend fun reinvite(teacherName: String, studentName: String, studentEmail: String): String? {
-        val id = linkIdFor(studentEmail) ?: return null
-        links().document(id).delete().await()
-        return createInvite(teacherName, studentName, studentEmail) { Log.e(TAG, "reinvite failed", it) }
+    /** الشيخ: قبول الطلب أو رفضه */
+    suspend fun answer(linkId: String, accept: Boolean, teacherName: String) {
+        val me = auth.currentUser?.uid ?: return
+        links().document(linkId).update(
+            mapOf(
+                "teacherUid" to me, "teacherName" to teacherName,
+                "status" to if (accept) "accepted" else "declined",
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).await()
     }
 
     /**
@@ -150,7 +160,7 @@ class Sync(context: Context) {
             doc,
             mapOf(
                 "data" to chunks.first(), "sessions" to sessions, "count" to count, "parts" to extra,
-                "v" to FORMAT_VERSION, "teacherName" to teacherName, "studentName" to studentName,
+                "v" to FORMAT_VERSION, "teacherName" to teacherName,
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
@@ -184,6 +194,8 @@ class Sync(context: Context) {
         val status: String,
         val teacherName: String,
         val teacherEmail: String,
+        val studentName: String,
+        val studentEmail: String,
         val mistakes: String,
         val sessions: String,
         val updatedAt: Long,
@@ -191,14 +203,9 @@ class Sync(context: Context) {
 
     /** الطالب: كل المستندات الموجَّهة لإيميله (استعلام واحد، وقراءة لكل مستند) */
     suspend fun fetchMine(): List<Remote> {
-        if (!signedIn || email.isEmpty()) return emptyList()
-        val snaps = links().whereEqualTo("studentEmail", email).get(Source.SERVER).await()
+        val me = auth.currentUser?.uid ?: return emptyList()
+        val snaps = links().whereEqualTo("studentUid", me).get(Source.SERVER).await()
         return snaps.documents.map { withParts(it) }
-    }
-
-    suspend fun respond(linkId: String, accept: Boolean) {
-        val me = auth.currentUser?.uid ?: return
-        links().document(linkId).update(mapOf("studentUid" to me, "status" to if (accept) "accepted" else "declined")).await()
     }
 
     /** يضم الأجزاء الإضافية إن وُجدت (قراءة لكل جزء، ولا توجد أجزاء إلا للملفات الكبيرة جدًا) */
@@ -217,6 +224,8 @@ class Sync(context: Context) {
         status = getString("status").orEmpty(),
         teacherName = getString("teacherName").orEmpty(),
         teacherEmail = getString("teacherEmail").orEmpty(),
+        studentName = getString("studentName").orEmpty(),
+        studentEmail = getString("studentEmail").orEmpty(),
         mistakes = getString("data").orEmpty(),
         sessions = getString("sessions").orEmpty(),
         updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
