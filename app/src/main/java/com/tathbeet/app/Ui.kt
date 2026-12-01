@@ -836,26 +836,38 @@ private fun ProfilesSheet(
                 ProfileRow("مصحفي", if (st.student) "أخطائي وما يرسله لي مشايخي" else "أخطائي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
                 if (st.teacher) Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
             }
-            items(if (st.teacher) st.students else emptyList(), key = { it.id }) { s ->
+            items(if (st.teacher) st.students.filter { it.status == "accepted" } else emptyList(), key = { it.id }) { s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         ProfileRow(
                             s.name,
-                            s.email + when {
-                                s.linkId.isEmpty() -> " • الدعوة لم تُرسَل بعد"
-                                s.status == "declined" -> " • رفض الدعوة"
-                                s.status != "accepted" -> " • بانتظار موافقة الطالب"
-                                s.dirty -> " • تعديلات لم تُرسَل"
-                                else -> ""
-                            },
+                            s.email + if (s.dirty) " • تعديلات لم تُرسَل" else "",
                             st.current == s.id,
                         ) { vm.switchProfile(s.id); onDismiss() }
                     }
-                    if (s.linkId.isNotEmpty() && s.status != "accepted") {
-                        IconButton(onClick = { vm.reinviteStudent(s.id) }) { Icon(Icons.Default.Refresh, "إعادة الدعوة") }
-                    }
-                    IconButton(onClick = { onShareInvite(s) }) { Icon(Icons.Default.Share, "إرسال دعوة") }
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
+                }
+            }
+            val sent = if (st.teacher) st.students.filter { it.status != "accepted" } else emptyList()
+            if (sent.isNotEmpty()) {
+                item { Text("دعوات مُرسَلة", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
+                items(sent, key = { "sent" + it.id }) { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            Text(s.name, fontWeight = FontWeight.Medium)
+                            Text(
+                                s.email + when {
+                                    s.linkId.isEmpty() -> " • لم تُرسَل بعد"
+                                    s.status == "declined" -> " • رفض الدعوة"
+                                    else -> " • بانتظار موافقته"
+                                },
+                                fontSize = 12.sp, color = Color.Gray,
+                            )
+                        }
+                        if (s.linkId.isNotEmpty()) IconButton(onClick = { vm.reinviteStudent(s.id) }) { Icon(Icons.Default.Refresh, "إعادة الدعوة") }
+                        IconButton(onClick = { onShareInvite(s) }) { Icon(Icons.Default.Share, "إرسال الدعوة") }
+                        IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "إلغاء الدعوة", tint = Color.Gray) }
+                    }
                 }
             }
             item {
@@ -897,8 +909,8 @@ private fun ProfilesSheet(
     confirmDelete?.let { s ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("حذف الطالب ${s.name}؟") },
-            text = { Text("تُحذف أخطاؤه وجلساته من هذا الجهاز.") },
+            title = { Text(if (s.status == "accepted") "حذف الطالب ${s.name}؟" else "إلغاء دعوة ${s.name}؟") },
+            text = { Text(if (s.status == "accepted") "تُحذف أخطاؤه وجلساته من هذا الجهاز." else "تُحذف الدعوة ولا تصله بعد ذلك.") },
             confirmButton = { TextButton(onClick = { vm.deleteStudent(s.id); confirmDelete = null }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("إلغاء") } },
         )

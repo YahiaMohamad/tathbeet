@@ -79,6 +79,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         loadMeta()
+        // لا ملف لطالب لم يقبل بعد (قد يكون محفوظًا من إصدار سابق)
+        profiles.value.let { st ->
+            if (st.current != SELF && st.students.firstOrNull { it.id == st.current }?.status != "accepted") {
+                profiles.update { it.copy(current = SELF) }
+            }
+        }
     }
 
     fun loadMeta() {
@@ -131,6 +137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startSession()
         ensureInvites()
         refreshTeachers(force = false)
+        refreshStatuses(force = false)
     }
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
@@ -243,9 +250,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message = "هذا إيميلك أنت، اكتب إيميل الطالب"; return false
         }
         val id = newId()
+        // لا يُنشأ ملف للطالب قبل موافقته: تُحفظ دعوة فقط، ويظهر في «طلابي» بعد القبول
         profiles.update { it.copy(students = it.students + StudentProfile(id, cleanName, cleanEmail)) }
-        switchProfile(id)
         ensureInvites()
+        message = "أُرسلت الدعوة إلى $cleanName، وسيظهر في «طلابي» بعد موافقته"
         return true
     }
 
@@ -267,6 +275,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteStudent(id: String) {
+        val s = profiles.value.students.firstOrNull { it.id == id }
+        // دعوة لم تُقبل: تُلغى من الخادم أيضًا حتى لا تصل الطالب
+        if (s != null && s.status != "accepted" && s.linkId.isNotEmpty() && sync.signedIn) {
+            viewModelScope.launch { runCatching { sync.cancelInvite(s.linkId) } }
+        }
         if (profiles.value.current == id) switchProfile(SELF)
         storeFor(studentKey(id)).deleteFile()
         stores.remove(studentKey(id))
@@ -368,7 +381,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 for (s in waiting) {
                     val v = map[s.linkId] ?: continue
                     if (v != s.status) {
-                        profiles.updateStudent(s.id) { it.copy(status = v, dirty = it.dirty || v == "accepted") }
+                        profiles.updateStudent(s.id) { it.copy(status = v) }
                         if (v == "accepted") accepted = true
                     }
                 }
