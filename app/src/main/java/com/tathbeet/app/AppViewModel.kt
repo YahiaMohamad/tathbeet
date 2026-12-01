@@ -287,11 +287,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     // ---------- الحساب ----------
+    var signingIn by mutableStateOf(false); private set
+    var signInError by mutableStateOf<String?>(null); private set
+
     fun signIn(activity: android.content.Context) {
+        if (signingIn) return
         viewModelScope.launch {
+            signingIn = true; signInError = null
             val err = sync.signInWithGoogle(activity)
+            signingIn = false
             accountEmail = sync.email
-            if (err != null) { message = err; return@launch }
+            if (err != null) { signInError = err; message = err; return@launch }
             message = "تم تسجيل الدخول: ${sync.email}"
             ensureInvites()
             flushPending()

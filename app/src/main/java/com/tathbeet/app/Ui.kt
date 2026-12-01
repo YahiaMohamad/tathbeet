@@ -276,7 +276,15 @@ fun MainScreen(vm: AppViewModel) {
     if (showAddStudent) AddStudentDialog(onDismiss = { showAddStudent = false }) { name, email ->
         if (vm.addStudent(name, email)) showAddStudent = false
     }
-    if (!profileState.roleChosen) RoleDialog(
+    // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
+    var skipLogin by rememberSaveable { mutableStateOf(false) }
+    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin
+    if (needLogin) LoginGate(
+        busy = vm.signingIn, error = vm.signInError,
+        onSignIn = { vm.signIn(ctx) },
+        onSkip = { skipLogin = true },
+    )
+    if (!needLogin && !profileState.roleChosen) RoleDialog(
         onChoose = { role ->
             // «لاحقًا» (0): تظهر الخيارات كلها حتى يختار من «الحسابات والربط»
             vm.chooseRole(student = role == 1 || role == 3 || role == 0, teacher = role == 2 || role == 3 || role == 0)
@@ -918,6 +926,41 @@ private fun AddStudentDialog(onDismiss: () -> Unit, onAdd: (String, String) -> U
         confirmButton = { TextButton(onClick = { onAdd(name, email) }, enabled = name.isNotBlank() && email.isNotBlank()) { Text("إضافة") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
     )
+}
+
+@Composable
+private fun LoginGate(busy: Boolean, error: String?, onSignIn: () -> Unit, onSkip: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("تثبيت الحفظ", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "سجِّل الدخول بحساب جوجل أولًا؛ به يرتبط الشيخ بطلابه ويصل الطالبَ ملفُّه.",
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = Color.Gray,
+                )
+                Spacer(Modifier.height(28.dp))
+                Button(onClick = onSignIn, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (busy) "جارٍ تسجيل الدخول…" else "تسجيل الدخول بحساب جوجل")
+                }
+                if (error != null) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+                Spacer(Modifier.height(24.dp))
+                TextButton(onClick = onSkip) { Text("المتابعة بلا حساب (مصحفي فقط)", fontSize = 13.sp) }
+            }
+        }
+    }
 }
 
 @Composable
