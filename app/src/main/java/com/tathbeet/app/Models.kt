@@ -21,7 +21,7 @@ data class Word(
 
 data class PageData(val page: Int, val words: List<Word>)
 
-data class Chapter(val id: Int, val name: String, val startPage: Int, val versesCount: Int)
+data class Chapter(val id: Int, val name: String, val startPage: Int, val versesCount: Int, val endPage: Int = startPage)
 
 /**
  * أنواع الأخطاء وألوانها ثابتة لا تتغير، حتى يفهم الجميع الألوان نفسها.
@@ -46,9 +46,27 @@ data class Mistake(
     val createdAt: Long,
     /** يجمع الأخطاء المسجّلة معًا على عدة كلمات في تسجيل واحد */
     val group: String = "",
+    /** اسم الشيخ إن كان الخطأ واردًا منه (للعرض فقط، لا يُحذف من جهاز الطالب) */
+    val from: String = "",
+    /** وقت تصحيح الخطأ (0 = ما زال قائمًا). المصحَّح يختفي من المصحف ويبقى في الإحصائيات */
+    val resolvedAt: Long = 0,
 ) {
     val sortKey: List<Int> get() = wordKey.split(":").map { it.toIntOrNull() ?: 0 }
 }
+
+/** جلسة تسميع: من فتح ملف الطالب حتى الانتقال لغيره أو إغلاق التطبيق */
+data class Session(
+    val id: String,
+    val start: Long,
+    val end: Long,
+    val pages: List<Int>,
+    val added: Int,
+    val resolved: Int,
+) {
+    val minutes: Int get() = ((end - start) / 60_000).toInt()
+}
+
+fun newId(): String = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
 fun Int.toArabicDigits(): String = toString().map { if (it.isDigit()) '٠' + (it - '0') else it }.joinToString("")
 

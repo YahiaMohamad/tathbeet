@@ -17,6 +17,18 @@ class MainActivity : ComponentActivity() {
         setContent { AppRoot(vm) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // بدء جلسة التسميع وجلب ما أرسله المشايخ
+        vm.onForeground()
+    }
+
+    override fun onStop() {
+        // إنهاء الجلسة وإرسال التعديلات المعلّقة (كتابة واحدة لكل طالب)
+        vm.onBackground()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
