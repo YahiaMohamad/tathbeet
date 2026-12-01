@@ -210,7 +210,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- الملفات الشخصية ----------
-    fun chooseRole() = profiles.update { it.copy(roleChosen = true) }
+    fun chooseRole(student: Boolean, teacher: Boolean) {
+        profiles.update { it.copy(roleChosen = true, student = student, teacher = teacher) }
+        if (student) refreshTeachers(force = true)
+    }
+
+    fun setRole(student: Boolean, teacher: Boolean) = chooseRole(student, teacher)
 
     fun switchProfile(id: String) {
         if (id == profiles.value.current) return
@@ -343,10 +348,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastRefresh = 0L
 
     /** الطالب: جلب الدعوات وما أرسله المشايخ (استعلام واحد) */
-    fun refreshTeachers(force: Boolean) {
-        if (!sync.signedIn || refreshing) return
+    fun refreshTeachers(force: Boolean, minGapMs: Long = 5 * 60_000) {
+        // من لا يحفظ عند شيخ لا يحتاج الاستعلام أصلًا (توفيرًا للقراءات)
+        if (!profiles.value.student || !sync.signedIn || refreshing) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastRefresh < 5 * 60_000) return
+        if (!force && now - lastRefresh < minGapMs) return
         lastRefresh = now
         viewModelScope.launch {
             refreshing = true

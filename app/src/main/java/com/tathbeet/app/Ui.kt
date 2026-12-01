@@ -278,7 +278,8 @@ fun MainScreen(vm: AppViewModel) {
     }
     if (!profileState.roleChosen) RoleDialog(
         onChoose = { role ->
-            vm.chooseRole()
+            // «لاحقًا» (0): تظهر الخيارات كلها حتى يختار من «الحسابات والربط»
+            vm.chooseRole(student = role == 1 || role == 3 || role == 0, teacher = role == 2 || role == 3 || role == 0)
             when (role) {
                 1, 3 -> showProfiles = true
                 2 -> showAddStudent = true
@@ -783,6 +784,7 @@ private fun ProfilesSheet(
     onShareInvite: (StudentProfile) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
+    LaunchedEffect(Unit) { vm.refreshTeachers(force = false, minGapMs = 30_000) }
     val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
         LazyColumn(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
@@ -795,7 +797,8 @@ private fun ProfilesSheet(
                             !vm.sync.ready -> Text("المزامنة بين الأجهزة غير مفعّلة في هذا الإصدار.", fontSize = 12.sp, color = Color.Gray)
                             vm.accountEmail.isNotEmpty() -> {
                                 Text(vm.accountEmail, fontSize = 14.sp)
-                                Text("يدخل الطالب بهذا الإيميل نفسه ليصله ملفه من الشيخ.", fontSize = 11.sp, color = Color.Gray)
+                                if (st.student) Text("أعطِ هذا الإيميل لشيخك ليضيفك طالبًا.", fontSize = 11.sp, color = Color.Gray)
+                                if (st.teacher) Text("يدخل طالبك بالإيميل الذي كتبتَه له ليصله ملفه.", fontSize = 11.sp, color = Color.Gray)
                                 TextButton(onClick = onSignOut, contentPadding = PaddingValues(0.dp)) { Text("تسجيل الخروج") }
                             }
                             else -> {
@@ -805,11 +808,17 @@ private fun ProfilesSheet(
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                ProfileRow("مصحفي", "أخطائي وما يرسله لي مشايخي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
-                Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+                Spacer(Modifier.height(8.dp))
+                // الدور: يمكن اختيار الاثنين معًا
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = st.student, onClick = { vm.setRole(!st.student, st.teacher) }, label = { Text("أحفظ عند شيخ") })
+                    FilterChip(selected = st.teacher, onClick = { vm.setRole(st.student, !st.teacher) }, label = { Text("أُحفِّظ طلابًا") })
+                }
+                Spacer(Modifier.height(4.dp))
+                ProfileRow("مصحفي", if (st.student) "أخطائي وما يرسله لي مشايخي" else "أخطائي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
+                if (st.teacher) Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
             }
-            items(st.students, key = { it.id }) { s ->
+            items(if (st.teacher) st.students else emptyList(), key = { it.id }) { s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         ProfileRow(
@@ -827,13 +836,13 @@ private fun ProfilesSheet(
                 }
             }
             item {
-                OutlinedButton(onClick = onAddStudent, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة طالب") }
-                Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-                if (st.teachers.isEmpty() && vm.invites.isEmpty()) {
+                if (st.teacher) OutlinedButton(onClick = onAddStudent, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة طالب") }
+                if (st.student) Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+                if (st.student && st.teachers.isEmpty() && vm.invites.isEmpty()) {
                     Text("لا يوجد شيخ مرتبط بحسابك. إن أضافك شيخ بإيميلك فستصلك دعوة عند فتح التطبيق.", fontSize = 13.sp, color = Color.Gray)
                 }
             }
-            items(vm.invites, key = { "inv" + it.id }) { r ->
+            items(if (st.student) vm.invites else emptyList(), key = { "inv" + it.id }) { r ->
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text("دعوة من الشيخ ${r.teacherName}", fontWeight = FontWeight.SemiBold)
@@ -845,7 +854,7 @@ private fun ProfilesSheet(
                     }
                 }
             }
-            items(st.teachers, key = { it.linkId }) { t ->
+            items(if (st.student) st.teachers else emptyList(), key = { it.linkId }) { t ->
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Paper),
                     headlineContent = { Text("الشيخ ${t.teacherName}") },
@@ -855,7 +864,7 @@ private fun ProfilesSheet(
                 )
             }
             item {
-                if (vm.accountEmail.isNotEmpty()) OutlinedButton(
+                if (st.student && vm.accountEmail.isNotEmpty()) OutlinedButton(
                     onClick = { vm.refreshTeachers(force = true) }, enabled = !vm.refreshing,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp),
                 ) { Text(if (vm.refreshing) "جارٍ التحديث…" else "تحديث ما أرسله المشايخ") }
