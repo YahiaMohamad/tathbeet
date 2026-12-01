@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
@@ -91,10 +92,14 @@ fun AppRoot(vm: AppViewModel) {
 
 @Composable
 fun MainScreen(vm: AppViewModel) {
-    val mistakes by vm.store.items.collectAsState()
+    val mistakes by vm.visible.collectAsState()
+    val profileState by vm.profiles.state.collectAsState()
+    var showProfiles by remember { mutableStateOf(false) }
+    var showDashboard by remember { mutableStateOf(false) }
+    var showAddStudent by remember { mutableStateOf(false) }
+    var showJoin by remember { mutableStateOf(false) }
     val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
     var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
-    // null = لا يوجد تحديد؛ قائمة = وضع تحديد عدة كلمات
     // التحديد بالسحب مثل واتساب: ضغطة مطوّلة على كلمة ثم سحب الإصبع على ما بعدها
     var dragSel by remember { mutableStateOf<List<Pair<Word, Int>>>(emptyList()) }
     val selectedKeys = remember(dragSel) { dragSel.mapIndexed { i, (w, _) -> w.key to i + 1 }.toMap() }
@@ -128,9 +133,14 @@ fun MainScreen(vm: AppViewModel) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper),
                 title = {
-                    Column {
+                    // الضغط على العنوان يفتح الحسابات (مصحفي / الطلاب / المشايخ)
+                    Column(Modifier.clickable { showProfiles = true }) {
                         Text(if (chapterName != null) "سورة $chapterName" else "تثبيت الحفظ", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("صفحة ${page.toArabicDigits()}", fontSize = 12.sp, color = Color.Gray)
+                        Text(
+                            "${vm.profileLabel(profileState)} ▾ • صفحة ${page.toArabicDigits()}",
+                            fontSize = 12.sp,
+                            color = if (profileState.currentStudent != null) SelectColor else Color.Gray,
+                        )
                     }
                 },
                 navigationIcon = {
@@ -143,8 +153,12 @@ fun MainScreen(vm: AppViewModel) {
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "المزيد") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("لوحة المتابعة") },
+                                onClick = { menuOpen = false; showDashboard = true })
                             DropdownMenuItem(text = { Text("قائمة الأخطاء (${mistakes.size.toArabicDigits()})") },
                                 onClick = { menuOpen = false; showList = true })
+                            DropdownMenuItem(text = { Text("الحسابات والربط") },
+                                onClick = { menuOpen = false; showProfiles = true })
                             DropdownMenuItem(text = { Text("استيراد ملف أخطاء") },
                                 onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text("تنزيل المصحف كاملًا للعمل دون اتصال") },
@@ -156,7 +170,12 @@ fun MainScreen(vm: AppViewModel) {
                 },
             )
         },
-        bottomBar = { BottomStrip(vm.downloadProgress) },
+        bottomBar = {
+            Column {
+                profileState.currentStudent?.let { st -> SendBar(st, vm.sync.ready, onSend = { vm.sendNow() }) }
+                BottomStrip(vm.downloadProgress)
+            }
+        },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
             // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
@@ -228,8 +247,10 @@ fun MainScreen(vm: AppViewModel) {
         if (list.isNotEmpty()) DetailSheet(
             w, list, vm,
             onDismiss = { detailTarget = null },
-            onDelete = { vm.store.remove(it.id) },
-            onDeleteGroup = { vm.store.removeGroup(it) },
+            onDelete = { vm.deleteMistake(it) },
+            onDeleteGroup = { m -> vm.deleteGroup(m) },
+            onResolve = { vm.resolveMistake(it) },
+            onResolveGroup = { m -> vm.resolveGroup(m) },
             groupSize = { g -> mistakes.count { it.group == g } },
             onAddAnother = { detailTarget = null; addTarget = listOf(w to p) },
         )
@@ -238,10 +259,33 @@ fun MainScreen(vm: AppViewModel) {
     if (showList) MistakesListSheet(mistakes, vm, onDismiss = { showList = false }, onGo = { showList = false; jumpTo = it })
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
-        title = { Text("حذف جميع الأخطاء؟") },
+        title = { Text("حذف جميع أخطاء «${vm.profileLabel(profileState)}»؟") },
         text = { Text("لا يمكن استعادتها إلا من ملف مُصدَّر سابقًا.") },
-        confirmButton = { TextButton(onClick = { vm.store.clear(); confirmClear = false }) { Text("حذف") } },
+        confirmButton = { TextButton(onClick = { vm.clearCurrent(); confirmClear = false }) { Text("حذف") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
+    )
+
+    if (showDashboard) DashboardDialog(vm, vm.profileLabel(profileState), onDismiss = { showDashboard = false })
+    if (showProfiles) ProfilesSheet(
+        vm, profileState,
+        onDismiss = { showProfiles = false },
+        onAddStudent = { showProfiles = false; showAddStudent = true },
+        onJoin = { showProfiles = false; showJoin = true },
+        onShareCode = { ctx.startActivity(vm.shareCodeIntent(it)) },
+    )
+    if (showAddStudent) AddStudentDialog(profileState.myName, onDismiss = { showAddStudent = false }) { name, myName ->
+        vm.addStudent(name, myName); showAddStudent = false
+    }
+    if (showJoin) JoinDialog(onDismiss = { showJoin = false }) { code -> vm.joinTeacher(code) { showJoin = false } }
+    if (!profileState.roleChosen) RoleDialog(
+        onChoose = { role ->
+            vm.chooseRole()
+            when (role) {
+                1 -> showJoin = true
+                2 -> showAddStudent = true
+                3 -> showProfiles = true
+            }
+        },
     )
 }
 
@@ -576,7 +620,8 @@ private fun AddMistakeSheet(
 private fun DetailSheet(
     word: Word, list: List<Mistake>, vm: AppViewModel,
     onDismiss: () -> Unit, onDelete: (Mistake) -> Unit,
-    onDeleteGroup: (String) -> Unit, groupSize: (String) -> Int,
+    onDeleteGroup: (Mistake) -> Unit, groupSize: (String) -> Int,
+    onResolve: (Mistake) -> Unit, onResolveGroup: (Mistake) -> Unit,
     onAddAnother: () -> Unit,
 ) {
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
@@ -593,12 +638,23 @@ private fun DetailSheet(
                         Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
                         if (m.note.isNotBlank()) Text(m.note)
                         if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
-                        val n = if (m.group.isNotEmpty()) groupSize(m.group) else 0
-                        if (n > 1) TextButton(onClick = { onDeleteGroup(m.group) }, contentPadding = PaddingValues(0.dp)) {
-                            Text("حذفه من كل كلماته (${n.toArabicDigits()})", fontSize = 12.sp, color = Color(0xFFC62828))
+                        if (m.from.isNotEmpty()) Text("من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
+                        val n = if (m.group.isNotEmpty() && m.from.isEmpty()) groupSize(m.group) else 0
+                        if (n > 1) Row {
+                            TextButton(onClick = { onResolveGroup(m) }, contentPadding = PaddingValues(0.dp)) {
+                                Text("تصحيح كل كلماته (${n.toArabicDigits()})", fontSize = 12.sp, color = Color(0xFF2E7D32))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            TextButton(onClick = { onDeleteGroup(m) }, contentPadding = PaddingValues(0.dp)) {
+                                Text("حذفه من كل كلماته", fontSize = 12.sp, color = Color(0xFFC62828))
+                            }
                         }
                     }
-                    IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
+                    if (m.from.isEmpty()) {
+                        // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
+                        IconButton(onClick = { onResolve(m) }) { Icon(Icons.Default.Check, "تم التصحيح", tint = Color(0xFF2E7D32)) }
+                        IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
+                    }
                 }
                 HorizontalDivider()
             }
@@ -685,4 +741,173 @@ private fun MistakesListSheet(mistakes: List<Mistake>, vm: AppViewModel, onDismi
             }
         }
     }
+}
+
+
+// ======================= الحسابات والربط =======================
+
+@Composable
+private fun SendBar(st: StudentProfile, syncReady: Boolean, onSend: () -> Unit) {
+    if (!st.dirty && st.code.isNotEmpty()) return
+    Surface(color = Color(0xFFE0F2F1)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    !syncReady -> "المزامنة غير مفعّلة بعد؛ الأخطاء محفوظة على هذا الجهاز"
+                    st.code.isEmpty() -> "لم يُنشأ كود الربط لهذا الطالب بعد"
+                    else -> "تعديلات لم تُرسَل إلى ${st.name}، وتُرسَل تلقائيًا عند الانتقال أو الخروج"
+                },
+                fontSize = 12.sp, modifier = Modifier.weight(1f),
+            )
+            if (syncReady) TextButton(onClick = onSend) { Text(if (st.code.isEmpty()) "إنشاء الكود" else "إرسال الآن") }
+        }
+    }
+}
+
+@Composable
+private fun ProfilesSheet(
+    vm: AppViewModel,
+    st: ProfileState,
+    onDismiss: () -> Unit,
+    onAddStudent: () -> Unit,
+    onJoin: () -> Unit,
+    onShareCode: (StudentProfile) -> Unit,
+) {
+    var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
+        LazyColumn(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
+            item {
+                if (!vm.sync.ready) Text(
+                    "المزامنة بين الأجهزة غير مفعّلة في هذا الإصدار بعد؛ يمكنك إنشاء ملفات الطلاب والتسجيل عليها الآن، وتُرسَل حين تُفعَّل.",
+                    fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 8.dp),
+                )
+                ProfileRow("مصحفي", "أخطائي وما يرسله لي مشايخي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
+                Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+            }
+            items(st.students, key = { it.id }) { s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        ProfileRow(
+                            s.name,
+                            when {
+                                s.code.isNotEmpty() -> "كود الربط: ${LinkCode.display(s.code)}" + if (s.dirty) " • لم يُرسَل" else ""
+                                else -> "بلا كود ربط بعد"
+                            },
+                            st.current == s.id,
+                        ) { vm.switchProfile(s.id); onDismiss() }
+                    }
+                    if (s.code.isNotEmpty()) IconButton(onClick = { onShareCode(s) }) { Icon(Icons.Default.Share, "إرسال الكود") }
+                    else if (vm.sync.ready) TextButton(onClick = { vm.createCode(s.id) }) { Text("إنشاء كود") }
+                    IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
+                }
+            }
+            item {
+                OutlinedButton(onClick = onAddStudent, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة طالب") }
+                Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+                if (st.teachers.isEmpty()) Text("لم تربط حسابك بشيخ بعد", fontSize = 13.sp, color = Color.Gray)
+            }
+            items(st.teachers, key = { it.code }) { t ->
+                val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Paper),
+                    headlineContent = { Text("الشيخ ${t.teacherName}") },
+                    supportingContent = {
+                        Text(if (t.updatedAt > 0) "آخر تحديث: ${fmt.format(java.util.Date(t.updatedAt))}" else "لم يرسل شيئًا بعد", fontSize = 12.sp)
+                    },
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)) {
+                    OutlinedButton(onClick = onJoin, modifier = Modifier.weight(1f)) { Text("الربط بشيخ") }
+                    if (st.teachers.isNotEmpty()) OutlinedButton(onClick = { vm.refreshTeachers(force = true) }, enabled = !vm.refreshing) {
+                        Text(if (vm.refreshing) "جارٍ التحديث…" else "تحديث")
+                    }
+                }
+            }
+        }
+    }
+    confirmDelete?.let { s ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("حذف الطالب ${s.name}؟") },
+            text = { Text("تُحذف أخطاؤه وجلساته من هذا الجهاز.") },
+            confirmButton = { TextButton(onClick = { vm.deleteStudent(s.id); confirmDelete = null }) { Text("حذف") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("إلغاء") } },
+        )
+    }
+}
+
+@Composable
+private fun ProfileRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) SelectColor.copy(alpha = 0.12f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, SelectColor) else null,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 12.sp, color = Color.Gray)
+        }
+    }
+}
+
+@Composable
+private fun AddStudentDialog(myName: String, onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var mine by remember { mutableStateOf(myName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة طالب") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("اسم الطالب") }, singleLine = true)
+                if (myName.isBlank()) OutlinedTextField(mine, { mine = it }, label = { Text("اسمك كما يظهر للطالب") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onAdd(name, mine) }, enabled = name.isNotBlank() && mine.isNotBlank()) { Text("إضافة") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+    )
+}
+
+@Composable
+private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    val clean = LinkCode.normalize(code)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("الربط بشيخ") },
+        text = {
+            Column {
+                Text("اكتب الكود الذي أرسله لك الشيخ (ستة حروف).", fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    code, { code = it }, singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 22.sp, textAlign = TextAlign.Center),
+                    placeholder = { Text("ب ت ك ن س ر", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.LightGray) },
+                )
+                if (clean.isNotEmpty()) Text(LinkCode.display(clean), Modifier.fillMaxWidth().padding(top = 6.dp), textAlign = TextAlign.Center, color = SelectColor)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onJoin(code) }, enabled = clean.length == LinkCode.LENGTH) { Text("ربط") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+    )
+}
+
+@Composable
+private fun RoleDialog(onChoose: (Int) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onChoose(0) },
+        title = { Text("كيف ستستخدم التطبيق؟") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("يمكنك تغيير ذلك في أي وقت من «الحسابات والربط».", fontSize = 12.sp, color = Color.Gray)
+                OutlinedButton(onClick = { onChoose(1) }, modifier = Modifier.fillMaxWidth()) { Text("أحفظ عند شيخ") }
+                OutlinedButton(onClick = { onChoose(2) }, modifier = Modifier.fillMaxWidth()) { Text("أُحفِّظ طلابًا") }
+                OutlinedButton(onClick = { onChoose(3) }, modifier = Modifier.fillMaxWidth()) { Text("الاثنان معًا") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onChoose(0) }) { Text("لاحقًا") } },
+    )
 }

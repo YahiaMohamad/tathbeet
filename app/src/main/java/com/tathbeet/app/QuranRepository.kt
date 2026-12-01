@@ -119,7 +119,7 @@ class QuranRepository(context: Context) {
         val arr = JSONObject(json).getJSONArray("chapters")
         (0 until arr.length()).map { i ->
             val c = arr.getJSONObject(i)
-            Chapter(c.getInt("id"), c.getString("name_arabic"), c.getJSONArray("pages").getInt(0), c.getInt("verses_count"))
+            c.getJSONArray("pages").let { pg -> Chapter(c.getInt("id"), c.getString("name_arabic"), pg.getInt(0), c.getInt("verses_count"), pg.optInt(1, pg.getInt(0))) }
         }.also { chaptersCache = it }
     }
 
