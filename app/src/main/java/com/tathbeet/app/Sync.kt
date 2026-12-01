@@ -75,7 +75,7 @@ class Sync(context: Context) {
             "لا يوجد حساب جوجل على هذا الجهاز، أضِف حسابًا من إعدادات الجهاز ثم أعد المحاولة"
         } catch (e: Exception) {
             Log.e(TAG, "google sign-in failed", e)
-            "تعذّر تسجيل الدخول، تحقّق من الاتصال بالإنترنت وأعد المحاولة"
+            "تعذّر تسجيل الدخول، تحقّق من الاتصال بالإنترنت وأعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
         }
     }
 
