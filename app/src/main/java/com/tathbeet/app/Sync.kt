@@ -2,21 +2,31 @@ package com.tathbeet.app
 
 import android.content.Context
 import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
 /**
- * المزامنة بين الشيخ والطالب عبر Firestore.
- * لكل (شيخ، طالب) مستند واحد: links/{كود الربط} يحوي كل أخطاء المصحف وجلسات التسميع.
+ * المزامنة بين الشيخ والطالب عبر Firestore، والهوية بحساب جوجل.
+ * لكل (شيخ، طالب) مستند واحد: links/{uid الشيخ}_{إيميل الطالب} يحوي كل أخطاء المصحف وجلسات التسميع.
+ * - الشيخ يضيف الطالب بإيميله فتُنشأ دعوة (status = pending).
+ * - الطالب يدخل بنفس الإيميل فتظهر له الدعوات، ويقبلها (status = accepted) أو يرفضها.
  * - الشيخ يكتب المستند كله كتابة واحدة عند: الانتقال لطالب آخر، أو الخروج من التطبيق، أو زر الإرسال.
- * - الطالب يقرأ المستند قراءة واحدة عند فتح التطبيق (بحد أدنى دقيقتين بين كل قراءة) أو بزر التحديث.
+ * - الطالب يقرأ مستنداته باستعلام واحد عند فتح التطبيق (بحد أدنى بين كل مرتين) أو بزر التحديث.
  * إن لم تُضبط إعدادات Firebase في app/firebase.properties تبقى المزامنة معطّلة ويعمل التطبيق محليًا.
  */
 class Sync(context: Context) {
@@ -32,60 +42,84 @@ class Sync(context: Context) {
     }.onFailure { Log.e(TAG, "Firebase init failed", it) }.getOrNull()
 
     val ready: Boolean get() = app != null
+    val googleReady: Boolean get() = ready && BuildConfig.FIREBASE_WEB_CLIENT_ID.isNotBlank()
     private val db by lazy { FirebaseFirestore.getInstance(app!!) }
     private val auth by lazy { FirebaseAuth.getInstance(app!!) }
     private fun links() = db.collection("links")
 
-    private suspend fun uid(): String = auth.currentUser?.uid ?: auth.signInAnonymously().await().user!!.uid
+    val signedIn: Boolean get() = ready && auth.currentUser != null
+    val email: String get() = if (ready) auth.currentUser?.email.orEmpty().lowercase() else ""
+    val displayName: String
+        get() = if (ready) auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: email.substringBefore('@') else ""
 
-    data class Remote(
-        val teacherName: String,
-        val studentName: String,
-        val mistakes: String,
-        val sessions: String,
-        val updatedAt: Long,
-    )
-
-    class LinkError(val reason: Reason) : Exception(reason.name) {
-        enum class Reason { NOT_FOUND, TAKEN }
+    // ---------- الهوية ----------
+    /** يرجع null عند النجاح، أو رسالة الخطأ المناسبة */
+    suspend fun signInWithGoogle(activity: Context): String? {
+        if (!googleReady) return "تسجيل الدخول بجوجل غير مفعّل بعد في هذا الإصدار"
+        return try {
+            val option = GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(BuildConfig.FIREBASE_WEB_CLIENT_ID)
+                .build()
+            val result = CredentialManager.create(activity)
+                .getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
+            val cred = result.credential
+            if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val g = GoogleIdTokenCredential.createFrom(cred.data)
+                auth.signInWithCredential(GoogleAuthProvider.getCredential(g.idToken, null)).await()
+                null
+            } else "تعذّر تسجيل الدخول بهذا الحساب"
+        } catch (e: GetCredentialCancellationException) {
+            "أُلغي تسجيل الدخول"
+        } catch (e: NoCredentialException) {
+            "لا يوجد حساب جوجل على هذا الجهاز، أضِف حسابًا من إعدادات الجهاز ثم أعد المحاولة"
+        } catch (e: Exception) {
+            Log.e(TAG, "google sign-in failed", e)
+            "تعذّر تسجيل الدخول، تحقّق من الاتصال بالإنترنت وأعد المحاولة"
+        }
     }
 
-    /** الشيخ: إنشاء مستند ربط جديد بكود عشوائي */
-    suspend fun createLink(teacherName: String, studentName: String): String {
-        val me = uid()
-        repeat(5) {
-            val code = LinkCode.random()
-            try {
-                links().document(code).set(
-                    mapOf(
-                        "teacherUid" to me, "teacherName" to teacherName, "studentName" to studentName,
-                        "v" to FORMAT_VERSION, "data" to "", "sessions" to "", "count" to 0,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    ),
-                ).await()
-                return code
-            } catch (e: FirebaseFirestoreException) {
-                // الكود مستخدم لشيخ آخر فقواعد الحماية ترفض الكتابة: نجرّب كودًا آخر
-                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
-            }
-        }
-        error("no free code")
+    suspend fun signOut(context: Context) {
+        if (!ready) return
+        auth.signOut()
+        runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
+    }
+
+    // ---------- الشيخ ----------
+    /** معرّف المستند: محسوب من (uid الشيخ + إيميل الطالب) فلا حاجة لانتظار الشبكة لمعرفته */
+    fun linkIdFor(studentEmail: String): String? = auth.currentUser?.uid?.let { "${it}_$studentEmail" }
+
+    /**
+     * الشيخ: إنشاء دعوة لطالب. يحفظ Firestore الكتابة على الجهاز ويرسلها حين يتوفر الاتصال.
+     * يُرجع معرّف المستند، أو null إن لم يكن المستخدم مسجّلًا.
+     */
+    fun createInvite(teacherName: String, studentName: String, studentEmail: String, onError: (Throwable) -> Unit): String? {
+        val me = auth.currentUser ?: return null
+        val id = linkIdFor(studentEmail) ?: return null
+        links().document(id).set(
+            mapOf(
+                "teacherUid" to me.uid, "teacherName" to teacherName, "teacherEmail" to email,
+                "studentEmail" to studentEmail, "studentName" to studentName,
+                "status" to "pending", "v" to FORMAT_VERSION, "data" to "", "sessions" to "", "count" to 0, "parts" to 0,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            ),
+        ).addOnFailureListener { onError(it) }
+        return id
     }
 
     /**
      * الشيخ: إرسال ملف الطالب كاملًا (كتابة واحدة في العادة).
-     * إن تجاوز الحجم حدّ المستند الواحد يُقسَّم على مستندات إضافية في links/{code}/parts.
-     * Firestore يحفظ الكتابة على الجهاز ويرسلها حين يتوفر الاتصال، فلا تضيع.
+     * إن تجاوز الحجم حدّ المستند الواحد يُقسَّم على مستندات إضافية في links/{id}/parts.
      * يُرجع عدد الأجزاء الإضافية المكتوبة، أو null إن لم يمكن الإرسال.
      */
     fun push(
-        code: String, teacherName: String, studentName: String,
+        linkId: String, teacherName: String, studentName: String,
         mistakes: String, sessions: String, count: Int, previousParts: Int,
     ): Int? {
         if (!ready || auth.currentUser == null) return null
         val chunks = splitByBytes(mistakes, MAX_BYTES - sessions.toByteArray().size)
         val extra = chunks.size - 1
-        val doc = links().document(code)
+        val doc = links().document(linkId)
         val batch = db.batch()
         batch.update(
             doc,
@@ -119,37 +153,34 @@ class Sync(context: Context) {
         return out
     }
 
-    /** الطالب: الربط بالكود (قراءة واحدة + كتابة واحدة، مرة واحدة فقط) */
-    suspend fun join(code: String): Remote {
-        val me = uid()
-        val ref = links().document(code)
-        val snap = try {
-            ref.get(Source.SERVER).await()
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) throw LinkError(LinkError.Reason.TAKEN) else throw e
-        }
-        if (!snap.exists()) throw LinkError(LinkError.Reason.NOT_FOUND)
-        when (snap.getString("studentUid")) {
-            null -> ref.update("studentUid", me).await()
-            me -> Unit
-            else -> throw LinkError(LinkError.Reason.TAKEN)
-        }
-        return withParts(snap)
+    // ---------- الطالب ----------
+    data class Remote(
+        val id: String,
+        val status: String,
+        val teacherName: String,
+        val teacherEmail: String,
+        val mistakes: String,
+        val sessions: String,
+        val updatedAt: Long,
+    )
+
+    /** الطالب: كل المستندات الموجَّهة لإيميله (استعلام واحد، وقراءة لكل مستند) */
+    suspend fun fetchMine(): List<Remote> {
+        if (!signedIn || email.isEmpty()) return emptyList()
+        val snaps = links().whereEqualTo("studentEmail", email).get(Source.SERVER).await()
+        return snaps.documents.map { withParts(it) }
     }
 
-    /** الطالب: قراءة ملفه من الشيخ (قراءة واحدة) */
-    suspend fun fetch(code: String): Remote? {
-        if (!ready) return null
-        uid()
-        val snap = links().document(code).get(Source.SERVER).await()
-        return if (snap.exists()) withParts(snap) else null
+    suspend fun respond(linkId: String, accept: Boolean) {
+        val me = auth.currentUser?.uid ?: return
+        links().document(linkId).update(mapOf("studentUid" to me, "status" to if (accept) "accepted" else "declined")).await()
     }
 
     /** يضم الأجزاء الإضافية إن وُجدت (قراءة لكل جزء، ولا توجد أجزاء إلا للملفات الكبيرة جدًا) */
     private suspend fun withParts(snap: DocumentSnapshot): Remote {
         val r = snap.toRemote()
         val parts = (snap.getLong("parts") ?: 0L).toInt()
-        if (parts <= 0) return r
+        if (parts <= 0 || r.status != "accepted") return r
         val extra = (1..parts).map { i ->
             snap.reference.collection("parts").document(i.toString()).get(Source.SERVER).await().getString("data").orEmpty()
         }
@@ -157,8 +188,10 @@ class Sync(context: Context) {
     }
 
     private fun DocumentSnapshot.toRemote() = Remote(
+        id = id,
+        status = getString("status").orEmpty(),
         teacherName = getString("teacherName").orEmpty(),
-        studentName = getString("studentName").orEmpty(),
+        teacherEmail = getString("teacherEmail").orEmpty(),
         mistakes = getString("data").orEmpty(),
         sessions = getString("sessions").orEmpty(),
         updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,

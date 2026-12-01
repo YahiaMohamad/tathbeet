@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.SecureRandom
 
 const val SELF = "self"
 
@@ -14,7 +13,10 @@ const val SELF = "self"
 data class StudentProfile(
     val id: String,
     val name: String,
-    val code: String = "",
+    /** إيميل جوجل للطالب (بحروف صغيرة) */
+    val email: String = "",
+    /** معرّف مستند الربط في Firestore؛ فارغ حتى تُنشأ الدعوة */
+    val linkId: String = "",
     val dirty: Boolean = false,
     val lastSentAt: Long = 0,
     /** عدد الأجزاء الإضافية المرسلة آخر مرة (للملفات الكبيرة جدًا) */
@@ -22,7 +24,7 @@ data class StudentProfile(
 )
 
 /** شيخ يُسمِّع له المستخدم (المستخدم هنا هو الطالب) */
-data class TeacherLink(val code: String, val teacherName: String, val updatedAt: Long = 0)
+data class TeacherLink(val linkId: String, val teacherName: String, val updatedAt: Long = 0)
 
 data class ProfileState(
     val myName: String = "",
@@ -53,10 +55,10 @@ class ProfileRepo(context: Context) {
         val o = JSONObject()
         o.put("myName", s.myName); o.put("roleChosen", s.roleChosen); o.put("current", s.current)
         o.put("students", JSONArray().apply {
-            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("code", it.code).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts)) }
+            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts)) }
         })
         o.put("teachers", JSONArray().apply {
-            s.teachers.forEach { put(JSONObject().put("code", it.code).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt)) }
+            s.teachers.forEach { put(JSONObject().put("linkId", it.linkId).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt)) }
         })
         file.writeText(o.toString())
     }
@@ -71,27 +73,11 @@ class ProfileRepo(context: Context) {
             roleChosen = o.optBoolean("roleChosen", false),
             current = o.optString("current", SELF),
             students = (0 until st.length()).map { st.getJSONObject(it) }.map {
-                StudentProfile(it.getString("id"), it.getString("name"), it.optString("code", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"))
+                StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"))
             },
             teachers = (0 until te.length()).map { te.getJSONObject(it) }.map {
-                TeacherLink(it.getString("code"), it.optString("teacherName", ""), it.optLong("updatedAt"))
+                TeacherLink(it.optString("linkId", ""), it.optString("teacherName", ""), it.optLong("updatedAt"))
             },
         ).let { s -> if (s.current != SELF && s.students.none { it.id == s.current }) s.copy(current = SELF) else s }
     }.getOrDefault(ProfileState())
-}
-
-/** كود الربط: ٦ حروف عربية، يُعرض مفصولًا بمسافات */
-object LinkCode {
-    private const val LETTERS = "بتثجحخدذرزسشصضطظعغفقكلمنهوي"
-    private val rnd = SecureRandom()
-    const val LENGTH = 6
-
-    fun random(): String = (1..LENGTH).map { LETTERS[rnd.nextInt(LETTERS.length)] }.joinToString("")
-
-    fun display(code: String): String = code.toList().joinToString(" ")
-
-    /** يقبل الكود بمسافات أو بدونها، ويوحّد ة/ه و ى/ي */
-    fun normalize(input: String): String = input
-        .replace('ة', 'ه').replace('ى', 'ي').replace('ئ', 'ي').replace('ؤ', 'و')
-        .filter { it in LETTERS }
 }

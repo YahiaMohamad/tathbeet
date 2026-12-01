@@ -43,20 +43,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var downloadProgress by mutableStateOf<Int?>(null); private set
     var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
     var refreshing by mutableStateOf(false); private set
+    /** إيميل الحساب المسجَّل دخوله (فارغ = غير مسجَّل) */
+    var accountEmail by mutableStateOf(sync.email); private set
+    /** دعوات من مشايخ بانتظار القبول */
+    var invites by mutableStateOf<List<Sync.Remote>>(emptyList()); private set
 
     // ---------- الملفات: مصحفي، وكل طالب، وما ورد من كل شيخ ----------
     private val stores = HashMap<String, MistakeStore>()
 
     private fun storeFor(key: String): MistakeStore = stores.getOrPut(key) {
-        MistakeStore(getApplication(), if (key == SELF) "mistakes.json" else "mistakes_$key.json")
+        MistakeStore(getApplication(), if (key == SELF) "mistakes.json" else "mistakes_${key.replace(Regex("[^A-Za-z0-9._-]"), "_")}.json")
     }
     private fun studentKey(id: String) = "s_$id"
-    private fun teacherKey(code: String) = "t_$code"
+    private fun teacherKey(linkId: String) = "t_$linkId"
     private fun currentKey(): String = profiles.value.current.let { if (it == SELF) SELF else studentKey(it) }
 
     /** الملفات المعروضة الآن: مصحفي = أخطائي + ما ورد من مشايخي، أو ملف الطالب المختار */
     private val viewKeys = profiles.state.map { st ->
-        if (st.current == SELF) listOf(SELF) + st.teachers.map { teacherKey(it.code) } else listOf(studentKey(st.current))
+        if (st.current == SELF) listOf(SELF) + st.teachers.map { teacherKey(it.linkId) } else listOf(studentKey(st.current))
     }.distinctUntilChanged()
 
     /** كل الأخطاء المعروضة بما فيها المصحَّحة (للإحصائيات) */
@@ -122,7 +126,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** التطبيق ظهر أمام المستخدم */
     fun onForeground() {
+        accountEmail = sync.email
         startSession()
+        ensureInvites()
         refreshTeachers(force = false)
     }
 
@@ -214,30 +220,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startSession()
     }
 
-    fun addStudent(name: String, myName: String) {
-        val clean = name.trim()
-        if (clean.isEmpty()) return
-        if (myName.isNotBlank()) profiles.update { it.copy(myName = myName.trim()) }
+    /** اسم الشيخ كما يظهر للطالب: اسم حساب جوجل */
+    private fun myLabel(): String = profiles.value.myName.ifBlank { sync.displayName }
+
+    fun addStudent(name: String, email: String): Boolean {
+        val cleanName = name.trim()
+        val cleanEmail = email.trim().lowercase()
+        if (cleanName.isEmpty()) return false
+        if (!Regex("^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$").matches(cleanEmail)) {
+            message = "اكتب إيميل جوجل صحيحًا للطالب"; return false
+        }
+        if (profiles.value.students.any { it.email == cleanEmail }) {
+            message = "هذا الطالب مضاف بالفعل"; return false
+        }
+        if (cleanEmail == sync.email) {
+            message = "هذا إيميلك أنت، اكتب إيميل الطالب"; return false
+        }
         val id = newId()
-        profiles.update { it.copy(students = it.students + StudentProfile(id, clean)) }
+        profiles.update { it.copy(students = it.students + StudentProfile(id, cleanName, cleanEmail)) }
         switchProfile(id)
-        createCode(id)
+        ensureInvites()
+        return true
     }
 
-    fun createCode(studentId: String) {
-        val st = profiles.value.students.find { it.id == studentId } ?: return
-        if (st.code.isNotEmpty()) return
-        if (!sync.ready) {
-            message = "سيظهر كود الربط بعد تفعيل المزامنة في إصدار قادم"
-            return
-        }
-        viewModelScope.launch {
-            runCatching { sync.createLink(profiles.value.myName, st.name) }
-                .onSuccess { code ->
-                    profiles.updateStudent(studentId) { it.copy(code = code, dirty = true) }
-                    message = "كود الربط للطالب ${st.name}: ${LinkCode.display(code)}"
-                }
-                .onFailure { message = "تعذّر إنشاء كود الربط الآن، تحقّق من الاتصال وأعد المحاولة" }
+    /** ينشئ دعوات الطلاب الذين لم تُنشأ لهم بعد (يلزم تسجيل الدخول) */
+    fun ensureInvites() {
+        if (!sync.signedIn) return
+        for (st in profiles.value.students.filter { it.linkId.isEmpty() && it.email.isNotEmpty() }) {
+            val id = sync.createInvite(myLabel(), st.name, st.email) { e ->
+                // الرفض غالبًا لأن الدعوة موجودة من قبل لنفس الإيميل
+                message = "تعذّر إرسال الدعوة إلى ${st.name}: ${e.message?.take(80).orEmpty()}"
+            } ?: continue
+            profiles.updateStudent(st.id) { it.copy(linkId = id, dirty = true) }
         }
     }
 
@@ -253,29 +267,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         profiles.update { st -> st.copy(students = st.students.filterNot { it.id == id }) }
     }
 
-    fun shareCodeIntent(st: StudentProfile): Intent = Intent.createChooser(
+    /** رسالة دعوة يرسلها الشيخ لطالبه (واتساب مثلًا) */
+    fun inviteIntent(st: StudentProfile): Intent = Intent.createChooser(
         Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(
                 Intent.EXTRA_TEXT,
-                "كود الربط في تطبيق «تثبيت الحفظ»: ${LinkCode.display(st.code)}\n" +
-                    "من القائمة اختر «الحسابات والربط» ثم «الربط بشيخ» واكتب الكود.\n" +
-                    "تنزيل التطبيق: https://github.com/YahiaMohamad/tathbeet/releases/latest",
+                "أضفتك طالبًا في تطبيق «تثبيت الحفظ».\n" +
+                    "نزّل التطبيق وادخل بحساب جوجل ${st.email} وسيصلك طلب الربط.\n" +
+                    "https://github.com/YahiaMohamad/tathbeet/releases/latest",
             )
         },
-        "إرسال كود الربط",
+        "إرسال الدعوة",
     )
+
+    // ---------- الحساب ----------
+    fun signIn(activity: android.content.Context) {
+        viewModelScope.launch {
+            val err = sync.signInWithGoogle(activity)
+            accountEmail = sync.email
+            if (err != null) { message = err; return@launch }
+            message = "تم تسجيل الدخول: ${sync.email}"
+            ensureInvites()
+            flushPending()
+            refreshTeachers(force = true)
+        }
+    }
+
+    fun signOut(activity: android.content.Context) {
+        viewModelScope.launch {
+            endSession(); flushPending()
+            sync.signOut(activity)
+            accountEmail = ""
+            invites = emptyList()
+            message = "تم تسجيل الخروج"
+        }
+    }
 
     // ---------- المزامنة ----------
     /** الشيخ: إرسال كل ملف طالب فيه تعديلات لم تُرسَل (كتابة واحدة لكل ملف) */
     fun flushPending(): Int {
-        if (!sync.ready) return 0
+        if (!sync.signedIn) return 0
+        ensureInvites()
         var sent = 0
-        for (st in profiles.value.students.filter { it.dirty && it.code.isNotEmpty() }) {
+        for (st in profiles.value.students.filter { it.dirty && it.linkId.isNotEmpty() }) {
             val store = storeFor(studentKey(st.id))
             val ms = store.items.value
             val parts = sync.push(
-                st.code, profiles.value.myName, st.name,
+                st.linkId, myLabel(), st.name,
                 MistakeStore.encodeMistakes(ms), MistakeStore.encodeSessions(store.sessions.value),
                 ms.count { it.resolvedAt == 0L }, st.parts,
             ) ?: continue
@@ -287,40 +326,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun sendNow() {
         if (!sync.ready) { message = "المزامنة غير مفعّلة بعد في هذا الإصدار"; return }
-        val st = profiles.value.currentStudent
-        if (st != null && st.code.isEmpty()) { createCode(st.id); return }
+        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا من «الحسابات والربط»"; return }
         endSession()
         val n = flushPending()
         startSession()
         message = if (n > 0) "تم الإرسال، ويصل للطالب فور اتصال الجهاز بالإنترنت" else "لا توجد تعديلات جديدة للإرسال"
     }
 
-    /** الطالب: الربط بشيخ عن طريق الكود */
-    fun joinTeacher(input: String, onDone: () -> Unit) {
-        val code = LinkCode.normalize(input)
-        if (code.length != LinkCode.LENGTH) { message = "الكود ستة حروف، تحقّق منه"; return }
-        if (!sync.ready) { message = "المزامنة غير مفعّلة بعد في هذا الإصدار"; return }
-        if (profiles.value.teachers.any { it.code == code }) { message = "أنت مرتبط بهذا الشيخ بالفعل"; onDone(); return }
-        viewModelScope.launch {
-            try {
-                val r = sync.join(code)
-                applyRemote(code, r)
-                profiles.update { it.copy(teachers = it.teachers + TeacherLink(code, r.teacherName, r.updatedAt), current = SELF) }
-                message = "تم الربط مع الشيخ ${r.teacherName}"
-                onDone()
-            } catch (e: Sync.LinkError) {
-                message = when (e.reason) {
-                    Sync.LinkError.Reason.NOT_FOUND -> "لا يوجد كود بهذه الحروف"
-                    Sync.LinkError.Reason.TAKEN -> "هذا الكود مستخدم على جهاز آخر"
-                }
-            } catch (e: Exception) {
-                message = "تعذّر الربط، تحقّق من الاتصال بالإنترنت"
-            }
-        }
-    }
-
-    private fun applyRemote(code: String, r: Sync.Remote) {
-        storeFor(teacherKey(code)).replaceAll(
+    private fun applyRemote(linkId: String, r: Sync.Remote) {
+        storeFor(teacherKey(linkId)).replaceAll(
             MistakeStore.decodeMistakes(r.mistakes, r.teacherName),
             MistakeStore.decodeSessions(r.sessions),
         )
@@ -328,46 +342,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastRefresh = 0L
 
-    /** الطالب: جلب ما أرسله المشايخ (قراءة واحدة لكل شيخ) */
+    /** الطالب: جلب الدعوات وما أرسله المشايخ (استعلام واحد) */
     fun refreshTeachers(force: Boolean) {
-        val teachers = profiles.value.teachers
-        if (!sync.ready || teachers.isEmpty() || refreshing) return
+        if (!sync.signedIn || refreshing) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastRefresh < 2 * 60_000) return
+        if (!force && now - lastRefresh < 5 * 60_000) return
         lastRefresh = now
         viewModelScope.launch {
             refreshing = true
-            var updated = 0
-            var failed = false
-            for (t in teachers) {
-                try {
-                    val r = sync.fetch(t.code) ?: continue
-                    if (r.updatedAt > t.updatedAt) {
-                        applyRemote(t.code, r)
+            try {
+                val mine = sync.fetchMine()
+                invites = mine.filter { it.status == "pending" }
+                var updated = 0
+                for (r in mine.filter { it.status == "accepted" }) {
+                    val known = profiles.value.teachers.find { it.linkId == r.id }
+                    if (known == null || r.updatedAt > known.updatedAt) {
+                        applyRemote(r.id, r)
                         profiles.update { st ->
-                            st.copy(teachers = st.teachers.map {
-                                if (it.code == t.code) it.copy(teacherName = r.teacherName, updatedAt = r.updatedAt) else it
-                            })
+                            val t = TeacherLink(r.id, r.teacherName, r.updatedAt)
+                            st.copy(teachers = st.teachers.filterNot { it.linkId == r.id } + t)
                         }
                         updated++
                     }
-                } catch (e: Exception) {
-                    failed = true
                 }
+                if (force) message = when {
+                    updated > 0 -> "وصلت تحديثات من الشيخ"
+                    invites.isNotEmpty() -> "لديك دعوة من شيخ بانتظار القبول"
+                    else -> "لا جديد من الشيخ"
+                } else if (updated > 0) message = "وصلت تحديثات من الشيخ"
+            } catch (e: Exception) {
+                if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
+            } finally {
+                refreshing = false
             }
-            refreshing = false
-            if (force) message = when {
-                failed -> "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
-                updated > 0 -> "وصلت تحديثات من الشيخ"
-                else -> "لا جديد من الشيخ"
-            } else if (updated > 0) message = "وصلت تحديثات من الشيخ"
         }
     }
 
-    fun unlinkTeacher(code: String) {
-        storeFor(teacherKey(code)).deleteFile()
-        stores.remove(teacherKey(code))
-        profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.code == code }) }
+    fun respondToInvite(r: Sync.Remote, accept: Boolean) {
+        viewModelScope.launch {
+            try {
+                sync.respond(r.id, accept)
+                invites = invites.filterNot { it.id == r.id }
+                message = if (accept) "تم الربط مع الشيخ ${r.teacherName}" else "تم رفض الدعوة"
+                if (accept) refreshTeachers(force = true)
+            } catch (e: Exception) {
+                message = "تعذّر الرد على الدعوة، تحقّق من الاتصال بالإنترنت"
+            }
+        }
+    }
+
+    fun unlinkTeacher(linkId: String) {
+        storeFor(teacherKey(linkId)).deleteFile()
+        stores.remove(teacherKey(linkId))
+        profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.linkId == linkId }) }
     }
 
     // ---------- التنزيل والتصدير ----------

@@ -14,8 +14,8 @@ android {
         applicationId = "com.tathbeet.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
 
         // إعدادات Firebase (ليست أسرارًا). إن لم يوجد الملف تبقى المزامنة معطّلة ويعمل التطبيق محليًا.
         val fb = Properties().apply {
@@ -25,6 +25,8 @@ android {
         buildConfigField("String", "FIREBASE_API_KEY", "\"${fb.getProperty("apiKey", "")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${fb.getProperty("appId", "")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${fb.getProperty("projectId", "")}\"")
+        // معرّف عميل الويب (من google-services.json، نوع client_type 3) لتسجيل الدخول بجوجل
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"${fb.getProperty("webClientId", "")}\"")
     }
     signingConfigs {
         // مفتاح ثابت حتى تُثبَّت التحديثات فوق النسخة السابقة دون حذفها
@@ -72,4 +74,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-auth")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
