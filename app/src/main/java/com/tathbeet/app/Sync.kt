@@ -4,11 +4,13 @@ import android.content.Context
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialOption
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -56,14 +58,19 @@ class Sync(context: Context) {
     /** يرجع null عند النجاح، أو رسالة الخطأ المناسبة */
     suspend fun signInWithGoogle(activity: Context): String? {
         if (!googleReady) return "تسجيل الدخول بجوجل غير مفعّل بعد في هذا الإصدار"
+        val manager = CredentialManager.create(activity)
+        suspend fun attempt(option: CredentialOption): androidx.credentials.Credential =
+            manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
         return try {
-            val option = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(BuildConfig.FIREBASE_WEB_CLIENT_ID)
-                .build()
-            val result = CredentialManager.create(activity)
-                .getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
-            val cred = result.credential
+            // الطريقة السريعة أولًا؛ وإن لم تجد حسابًا (يحدث على بعض الأجهزة) نفتح قائمة اختيار الحساب الكاملة
+            val cred = try {
+                attempt(GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(BuildConfig.FIREBASE_WEB_CLIENT_ID)
+                    .build())
+            } catch (e: NoCredentialException) {
+                attempt(GetSignInWithGoogleOption.Builder(BuildConfig.FIREBASE_WEB_CLIENT_ID).build())
+            }
             if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val g = GoogleIdTokenCredential.createFrom(cred.data)
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(g.idToken, null)).await()
@@ -72,7 +79,8 @@ class Sync(context: Context) {
         } catch (e: GetCredentialCancellationException) {
             "أُلغي تسجيل الدخول"
         } catch (e: NoCredentialException) {
-            "لا يوجد حساب جوجل على هذا الجهاز، أضِف حسابًا من إعدادات الجهاز ثم أعد المحاولة"
+            Log.e(TAG, "no credential", e)
+            "لم يعثر الجهاز على حساب جوجل صالح. حدِّث «خدمات Google Play» ثم أعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
         } catch (e: Exception) {
             Log.e(TAG, "google sign-in failed", e)
             "تعذّر تسجيل الدخول، تحقّق من الاتصال بالإنترنت وأعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
