@@ -29,6 +29,10 @@ data class TeacherLink(val linkId: String, val teacherName: String, val updatedA
 data class ProfileState(
     val myName: String = "",
     val roleChosen: Boolean = false,
+    /** أحفظ عند شيخ (تظهر «مشايخي» والدعوات) */
+    val student: Boolean = false,
+    /** أُحفِّظ طلابًا (يظهر «طلابي») */
+    val teacher: Boolean = false,
     /** SELF = مصحفي، وإلا معرّف الطالب */
     val current: String = SELF,
     val students: List<StudentProfile> = emptyList(),
@@ -53,7 +57,7 @@ class ProfileRepo(context: Context) {
 
     private fun save(s: ProfileState) {
         val o = JSONObject()
-        o.put("myName", s.myName); o.put("roleChosen", s.roleChosen); o.put("current", s.current)
+        o.put("myName", s.myName); o.put("roleChosen", s.roleChosen); o.put("student", s.student); o.put("teacher", s.teacher); o.put("current", s.current)
         o.put("students", JSONArray().apply {
             s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts)) }
         })
@@ -71,6 +75,8 @@ class ProfileRepo(context: Context) {
         ProfileState(
             myName = o.optString("myName", ""),
             roleChosen = o.optBoolean("roleChosen", false),
+            student = o.optBoolean("student", false),
+            teacher = o.optBoolean("teacher", false),
             current = o.optString("current", SELF),
             students = (0 until st.length()).map { st.getJSONObject(it) }.map {
                 StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"))

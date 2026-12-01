@@ -28,7 +28,8 @@ jobs:
           name: tathbeet-apk
           path: tathbeet.apk
       - name: Publish release (direct APK download)
-        if: github.ref == 'refs/heads/main'
+        # النشر يدوي: Actions ← Build APK ← Run workflow (يُنشر إصدار جديد عند تشغيله يدويًا فقط)
+        if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
