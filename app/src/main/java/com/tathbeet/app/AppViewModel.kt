@@ -1,5 +1,6 @@
 package com.tathbeet.app
 
+import android.util.Log
 import android.app.Application
 import android.content.Intent
 import android.graphics.Typeface
@@ -321,7 +322,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!sync.signedIn) return 0
         ensureInvites()
         var sent = 0
-        for (st in profiles.value.students.filter { it.dirty && it.linkId.isNotEmpty() }) {
+        // لا يُرسَل ملف إلا لطالب قبِل الدعوة
+        for (st in profiles.value.students.filter { it.dirty && it.linkId.isNotEmpty() && it.status == "accepted" }) {
             val store = storeFor(studentKey(st.id))
             val ms = store.items.value
             val parts = sync.push(
@@ -342,6 +344,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val n = flushPending()
         startSession()
         message = if (n > 0) "تم الإرسال، ويصل للطالب فور اتصال الجهاز بالإنترنت" else "لا توجد تعديلات جديدة للإرسال"
+        refreshStatuses()
+    }
+
+    private var statusBusy = false
+    private var lastStatusCheck = 0L
+
+    /**
+     * الشيخ: يسأل الخادم عن حالة دعوات من لم يقبل بعد (لا قراءات إن قبِل الجميع).
+     * إن قبِل طالب جديد أُرسل إليه ما تراكم عنده.
+     */
+    fun refreshStatuses(force: Boolean = true) {
+        val waiting = profiles.value.students.filter { it.linkId.isNotEmpty() && it.status != "accepted" }
+        if (waiting.isEmpty() || !sync.signedIn || statusBusy) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastStatusCheck < 30_000) return
+        lastStatusCheck = now
+        viewModelScope.launch {
+            statusBusy = true
+            try {
+                val map = sync.fetchStatuses()
+                var accepted = false
+                for (s in waiting) {
+                    val v = map[s.linkId] ?: continue
+                    if (v != s.status) {
+                        profiles.updateStudent(s.id) { it.copy(status = v, dirty = it.dirty || v == "accepted") }
+                        if (v == "accepted") accepted = true
+                    }
+                }
+                if (accepted) flushPending()
+            } catch (e: Exception) {
+                Log.e("Tathbeet", "status refresh failed", e)
+            } finally { statusBusy = false }
+        }
+    }
+
+    /** الشيخ: إعادة دعوة طالب رفض أو لم تصله الدعوة */
+    fun reinviteStudent(id: String) {
+        val s = profiles.value.students.firstOrNull { it.id == id } ?: return
+        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا"; return }
+        viewModelScope.launch {
+            try {
+                sync.reinvite(myLabel(), s.name, s.email)
+                profiles.updateStudent(id) { it.copy(status = "pending") }
+                message = "أُعيدت الدعوة إلى ${s.name}، وبانتظار موافقته"
+            } catch (e: Exception) {
+                message = "تعذّرت إعادة الدعوة: ${e.message?.take(80).orEmpty()}"
+            }
+        }
     }
 
     private fun applyRemote(linkId: String, r: Sync.Remote) {

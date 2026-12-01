@@ -21,6 +21,8 @@ data class StudentProfile(
     val lastSentAt: Long = 0,
     /** عدد الأجزاء الإضافية المرسلة آخر مرة (للملفات الكبيرة جدًا) */
     val parts: Int = 0,
+    /** حالة الدعوة كما عُرفت من الخادم: pending / accepted / declined */
+    val status: String = "pending",
 )
 
 /** شيخ يُسمِّع له المستخدم (المستخدم هنا هو الطالب) */
@@ -59,7 +61,7 @@ class ProfileRepo(context: Context) {
         val o = JSONObject()
         o.put("myName", s.myName); o.put("roleChosen", s.roleChosen); o.put("student", s.student); o.put("teacher", s.teacher); o.put("current", s.current)
         o.put("students", JSONArray().apply {
-            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts)) }
+            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts).put("status", it.status)) }
         })
         o.put("teachers", JSONArray().apply {
             s.teachers.forEach { put(JSONObject().put("linkId", it.linkId).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt)) }
@@ -79,7 +81,7 @@ class ProfileRepo(context: Context) {
             teacher = o.optBoolean("teacher", false),
             current = o.optString("current", SELF),
             students = (0 until st.length()).map { st.getJSONObject(it) }.map {
-                StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"))
+                StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"), it.optString("status", "pending"))
             },
             teachers = (0 until te.length()).map { te.getJSONObject(it) }.map {
                 TeacherLink(it.optString("linkId", ""), it.optString("teacherName", ""), it.optLong("updatedAt"))
