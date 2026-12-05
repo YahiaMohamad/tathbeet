@@ -66,7 +66,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Paper = Color(0xFFFFFBF0)
+private var PaperColor by mutableStateOf(Color(0xFFFFFBF0))
+private val Paper: Color get() = PaperColor
 private val SelectColor = Color(0xFF00897B)
 
 /** الكلمات المحدَّدة أثناء السحب: المفتاح ← ترتيبها (١، ٢، ٣…) */
@@ -85,6 +86,7 @@ private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰن�
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
+    SideEffect { PaperColor = if (vm.paperWhite) Color.White else Color(0xFFFFFBF0) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Accent, surface = Paper, background = Paper)) {
             MainScreen(vm)
@@ -110,6 +112,7 @@ fun MainScreen(vm: AppViewModel) {
     var showIndex by remember { mutableStateOf(false) }
     var showList by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -164,6 +167,8 @@ fun MainScreen(vm: AppViewModel) {
                                 onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
                             DropdownMenuItem(text = { Text("تنزيل المصحف كاملًا للعمل دون اتصال") },
                                 onClick = { menuOpen = false; vm.downloadAll() })
+                            DropdownMenuItem(text = { Text("الإعدادات") },
+                                onClick = { menuOpen = false; showSettings = true })
                             DropdownMenuItem(text = { Text("حذف جميع الأخطاء", color = Color(0xFFC62828)) },
                                 onClick = { menuOpen = false; confirmClear = true })
                         }
@@ -266,6 +271,28 @@ fun MainScreen(vm: AppViewModel) {
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
 
+    if (showSettings) AlertDialog(
+        onDismissRequest = { showSettings = false },
+        title = { Text("الإعدادات") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("لون الورق", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !vm.paperWhite, onClick = { vm.setPaperWhite(false) }, label = { Text("ورقي مائل للصفرة") })
+                    FilterChip(selected = vm.paperWhite, onClick = { vm.setPaperWhite(true) }, label = { Text("أبيض") })
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("هيئة الكتاب", fontWeight = FontWeight.Bold)
+                        Text("كعب الصفحة وحوافها في عرض الصفحة الواحدة، لتعرف أهي صفحة يمين أم يسار.", fontSize = 12.sp, color = Color.Gray)
+                    }
+                    Switch(checked = vm.bookEdges, onCheckedChange = { vm.setBookEdges(it) })
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } },
+    )
     if (showDashboard) DashboardDialog(vm, vm.profileLabel(profileState), onDismiss = { showDashboard = false })
     if (showProfiles) ProfilesSheet(
         vm, profileState,
@@ -342,8 +369,36 @@ private fun MushafPager(
                 MushafPage(i * 2 + 2, vm, byKey, onTap, Modifier.weight(1f))
             }
         } else {
-            MushafPage(i + 1, vm, byKey, onTap, Modifier.fillMaxSize())
+            MushafPage(i + 1, vm, byKey, onTap, Modifier.fillMaxSize(), edges = vm.bookEdges)
         }
+    }
+}
+
+/**
+ * هيئة الكتاب: الصفحة الفردية يمين الكتاب فكعبها على يسارها، والزوجية العكس.
+ * ظل متدرّج عند الكعب وخطّان رفيعان، وحافّة أوراق على الجانب الخارجي.
+ */
+private fun Modifier.bookEdge(page: Int): Modifier = drawBehind {
+    val spineLeft = page % 2 == 1
+    val w = 22.dp.toPx()
+    val x0 = if (spineLeft) 0f else size.width - w
+    val shadow = Color(0x30000000)
+    drawRect(
+        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = if (spineLeft) listOf(shadow, Color.Transparent) else listOf(Color.Transparent, shadow),
+            startX = x0, endX = x0 + w,
+        ),
+        topLeft = Offset(x0, 0f), size = Size(w, size.height),
+    )
+    val line = Color(0x55000000)
+    val sx = if (spineLeft) 4.dp.toPx() else size.width - 4.dp.toPx()
+    drawLine(line, Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx())
+    val sx2 = if (spineLeft) 8.dp.toPx() else size.width - 8.dp.toPx()
+    drawLine(Color(0x33000000), Offset(sx2, 0f), Offset(sx2, size.height), 1.dp.toPx())
+    // حافّة الأوراق على الجانب الخارجي
+    for (i in 0..2) {
+        val ox = if (spineLeft) size.width - (1 + i * 2).dp.toPx() else (1 + i * 2).dp.toPx()
+        drawLine(Color(0x22000000), Offset(ox, 6.dp.toPx()), Offset(ox, size.height - 6.dp.toPx()), 1.dp.toPx())
     }
 }
 
@@ -387,12 +442,13 @@ private fun MushafPage(
     byKey: Map<String, List<Mistake>>,
     onTap: (Word, Int) -> Unit,
     modifier: Modifier,
+    edges: Boolean = false,
 ) {
     var reload by remember { mutableIntStateOf(0) }
     val result by produceState<Result<Pair<PageData, FontFamily?>>?>(null, page, reload) {
         value = runCatching { vm.repo.page(page) to vm.pageFamily(page, vm.repo.pageTypeface(page)) }
     }
-    Column(modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Column((if (edges) modifier.bookEdge(page) else modifier).padding(horizontal = if (edges) 14.dp else 8.dp, vertical = 4.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val r = result
             when {

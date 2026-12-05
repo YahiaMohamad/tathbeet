@@ -35,54 +35,43 @@ class QuranRepository(context: Context) {
     }
 
     /**
-     * الـ API يختار آيات الصفحة بترقيم طبعة أخرى، لكن كل كلمة تحمل رقم صفحتها وسطرها الصحيحين
-     * في مصحف المدينة. لذلك نجمع كلمات الصفحة وما يجاورها، ونأخذ ما رقم صفحته هو الصفحة المطلوبة.
+     * مع طبعة QCF V1 يرجع الـ API آيات الصفحة بترقيم المصحف نفسه، وكل كلمة تحمل رقم سطرها.
+     * الآية التي تبدأ في الصفحة السابقة أو تمتد إلى اللاحقة تأتي كاملة، فنقطعها عند رجوع رقم السطر
+     * (من 15 إلى 1) ونُبقي مقطع هذه الصفحة. لا نعتمد على رقم الصفحة في الكلمات لأنه غير متسق.
      */
     suspend fun page(p: Int): PageData = withContext(Dispatchers.IO) {
         pages[p] ?: run {
-            val counts = runCatching { chapters().associate { it.id to it.versesCount } }.getOrDefault(emptyMap())
-            var range = 1
-            var data = assemble(p, range)
-            while (!isComplete(data, counts) && range < 3) {
-                range++
-                data = assemble(p, range)
-            }
-            pages[p] = data
-            data
+            val words = pageWords(p, rawPage(p))
+                .distinctBy { it.key }
+                .sortedWith(compareBy({ it.surah }, { it.ayah }, { it.position }))
+            require(words.isNotEmpty()) { "empty page" }
+            PageData(p, words).also { pages[p] = it }
         }
     }
 
     /** الصفحة إن كانت محمَّلة في الذاكرة */
     fun cachedPage(p: Int): PageData? = pages[p]
 
-    private fun assemble(p: Int, range: Int): PageData {
-        val words = ((p - range)..(p + range)).filter { it in 1..PAGE_COUNT }
-            // الصفحات المجاورة مساعدة فقط: فشل تنزيل إحداها لا يمنع عرض الصفحة
-            .flatMap { if (it == p) rawPage(it) else runCatching { rawPage(it) }.getOrDefault(emptyList()) }
-            .filter { it.page == p }
-            .distinctBy { it.key }
-            .sortedWith(compareBy({ it.surah }, { it.ayah }, { it.position }))
-        require(words.isNotEmpty()) { "empty page" }
-        return PageData(p, words)
-    }
-
-    /** كل سطر فارغ يجب أن يكون موضع اسم سورة أو بسملة، وإلا فالبيانات ناقصة. */
-    private fun isComplete(d: PageData, counts: Map<Int, Int>): Boolean {
-        val total = if (d.page <= 2) 8 else 15
-        val lines = d.words.groupBy { it.line }
-        for (ln in 1..total) {
-            if (lines.containsKey(ln)) continue
-            val next = (ln + 1..total).firstOrNull { lines.containsKey(it) }
-            if (next != null) {
-                val f = lines.getValue(next).first()
-                if (!(f.ayah == 1 && f.position == 1)) return false
-            } else {
-                val last = d.words.last()
-                val endsSurah = counts[last.surah]?.let { last.ayah == it } ?: true
-                if (!endsSurah) return false
-            }
+    private fun pageWords(p: Int, all: List<Word>): List<Word> {
+        val segs = ArrayList<MutableList<Word>>()
+        for (w in all) {
+            val cur = segs.lastOrNull()
+            if (cur == null || w.line < cur.last().line) segs += mutableListOf(w) else cur += w
         }
-        return true
+        if (segs.size <= 1) return all
+        if (segs.size >= 3) return segs[1]
+        val (head, tail) = segs
+        fun sameVerse(x: Word, y: Word) = x.surah == y.surah && x.ayah == y.ayah
+        val first = all.first()
+        val last = all.last()
+        // المقطع الأول ذيل آية من الصفحة السابقة؟ والثاني بداية آية تكمل في الصفحة التالية؟
+        val headIsPrev = head.all { sameVerse(it, first) } && sameVerse(tail.first(), head.last())
+        val tailIsNext = tail.all { sameVerse(it, last) } && sameVerse(tail.first(), head.last())
+        return when {
+            headIsPrev && !tailIsNext -> tail
+            tailIsNext && !headIsPrev -> head
+            else -> if (head.count { it.page == p } >= tail.count { it.page == p } && head.any { it.page == p }) head else tail
+        }
     }
 
     private fun rawPage(p: Int): List<Word> {
