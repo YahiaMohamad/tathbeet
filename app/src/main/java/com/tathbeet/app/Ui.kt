@@ -362,11 +362,14 @@ private fun MushafPager(
     // الاتجاه من اليمين لليسار: الصفحة التالية على اليسار كما في المصحف
     HorizontalPager(state = state, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { i ->
         if (twoPage) {
-            Row(Modifier.fillMaxSize()) {
-                // أول عنصر يكون على اليمين: الصفحة الفردية يمينًا والزوجية يسارًا
-                MushafPage(i * 2 + 1, vm, byKey, onTap, Modifier.weight(1f))
-                VerticalDivider(color = Color(0xFFD7CCA8))
-                MushafPage(i * 2 + 2, vm, byKey, onTap, Modifier.weight(1f))
+            // الصفحتان متجاورتان كالكتاب المفتوح بنسبة صفحة المصحف، فلا تتسع الكلمات على الشاشة العريضة
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val pageW = minOf(maxWidth / 2, maxHeight * 0.74f)
+                Row(Modifier.fillMaxHeight()) {
+                    // أول عنصر يكون على اليمين: الصفحة الفردية يمينًا والزوجية يسارًا
+                    MushafPage(i * 2 + 1, vm, byKey, onTap, Modifier.width(pageW).fillMaxHeight(), edges = vm.bookEdges)
+                    MushafPage(i * 2 + 2, vm, byKey, onTap, Modifier.width(pageW).fillMaxHeight(), edges = vm.bookEdges)
+                }
             }
         } else {
             MushafPage(i + 1, vm, byKey, onTap, Modifier.fillMaxSize(), edges = vm.bookEdges)
