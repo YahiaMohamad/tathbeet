@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  * كل ما يُنزَّل يُحفظ على الجهاز، فلا يحتاج إلى الإنترنت بعد أول مرة.
  */
 class QuranRepository(context: Context) {
-    private val root = File(context.filesDir, "mushaf_v2b").apply { mkdirs() }
+    private val root = File(context.filesDir, "mushaf_v1").apply { mkdirs() }
     private val fontsDir = File(root, "fonts").apply { mkdirs() }
     private val pages = ConcurrentHashMap<Int, PageData>()
     private val raw = ConcurrentHashMap<Int, List<Word>>()
@@ -29,8 +29,9 @@ class QuranRepository(context: Context) {
         File(context.filesDir, "quran").deleteRecursively()
         // نقل الخطوط المنزَّلة سابقًا ثم حذف بيانات الصفحات القديمة
         val old = File(context.filesDir, "mushaf_v2")
-        File(old, "fonts").listFiles()?.forEach { it.renameTo(File(fontsDir, it.name)) }
         old.deleteRecursively()
+        // حذف صفحات الرسم السابق (QCF V2) لأن توزيع الأسطر في المصحف المألوف هو V1
+        File(context.filesDir, "mushaf_v2b").deleteRecursively()
     }
 
     /**
@@ -149,7 +150,7 @@ class QuranRepository(context: Context) {
                 val type = w.optString("char_type_name")
                 if (type != "word" && type != "end") continue
                 val pos = w.getInt("position")
-                val glyph = if (w.isNull("code_v2")) "" else w.getString("code_v2")
+                val glyph = if (w.isNull("code_v1")) "" else w.getString("code_v1")
                 val text = when {
                     !w.isNull("text_qpc_hafs") -> w.getString("text_qpc_hafs")
                     !w.isNull("text_uthmani") -> w.getString("text_uthmani")
@@ -186,13 +187,13 @@ class QuranRepository(context: Context) {
         private const val API = "https://api.quran.com/api/v4"
         private const val CHAPTERS_URL = "$API/chapters?language=ar"
         private fun pageUrl(p: Int) =
-            "$API/verses/by_page/$p?words=true&per_page=50&mushaf=1" +
-                "&word_fields=code_v2,text_qpc_hafs,page_number&fields=text_qpc_hafs" // line_number يأتي تلقائيًا بقيمة الطبعة الصحيحة؛ طلبه صراحةً يكرّره بقيمتين مختلفتين
+            "$API/verses/by_page/$p?words=true&per_page=50&mushaf=2" +
+                "&word_fields=code_v1,text_qpc_hafs,page_number&fields=text_qpc_hafs" // line_number يأتي تلقائيًا بقيمة الطبعة الصحيحة؛ طلبه صراحةً يكرّره بقيمتين مختلفتين
 
         private val PAGE_FONT_URLS = listOf(
-            "https://verses.quran.foundation/fonts/quran/hafs/v2/ttf/p{P}.ttf",
-            "https://static-cdn.tarteel.ai/qul/fonts/quran_fonts/v2/ttf/p{P}.ttf",
-            "https://static.qurancdn.com/fonts/quran/hafs/v2/ttf/p{P}.ttf",
+            "https://verses.quran.foundation/fonts/quran/hafs/v1/ttf/p{P}.ttf",
+            "https://static-cdn.tarteel.ai/qul/fonts/quran_fonts/v1/ttf/p{P}.ttf",
+            "https://static.qurancdn.com/fonts/quran/hafs/v1/ttf/p{P}.ttf",
         )
         private val HAFS_FONT_URLS = listOf(
             "https://verses.quran.foundation/fonts/quran/hafs/uthmanic_hafs/UthmanicHafs1Ver18.ttf",
