@@ -252,7 +252,7 @@ fun MainScreen(vm: AppViewModel) {
             onDeleteGroup = { m -> vm.deleteGroup(m) },
             onResolve = { vm.resolveMistake(it) },
             onResolveGroup = { m -> vm.resolveGroup(m) },
-            groupSize = { g -> mistakes.count { it.group == g } },
+            groupMembers = { g -> mistakes.filter { it.group == g } },
             onAddAnother = { detailTarget = null; addTarget = listOf(w to p) },
         )
     }
@@ -636,46 +636,61 @@ private fun AddMistakeSheet(
 private fun DetailSheet(
     word: Word, list: List<Mistake>, vm: AppViewModel,
     onDismiss: () -> Unit, onDelete: (Mistake) -> Unit,
-    onDeleteGroup: (Mistake) -> Unit, groupSize: (String) -> Int,
+    onDeleteGroup: (Mistake) -> Unit, groupMembers: (String) -> List<Mistake>,
     onResolve: (Mistake) -> Unit, onResolveGroup: (Mistake) -> Unit,
     onAddAnother: () -> Unit,
 ) {
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val family = vm.hafsFamily ?: FontFamily.Serif
+    // أخطاء الكلمة نفسها أولًا، ثم أخطاء العبارات التي تقع الكلمة ضمنها (تسجيل واحد على عدة كلمات)
+    val own = list.filter { it.group.isEmpty() || groupMembers(it.group).size <= 1 }
+    val phrases = list.filter { it.group.isNotEmpty() && groupMembers(it.group).size > 1 }.distinctBy { it.group }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Paper) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
-            Text(word.text, Modifier.fillMaxWidth(), fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 34.sp, textAlign = TextAlign.Center)
-            Text("عدد الأخطاء في هذه الكلمة: ${list.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
-            Spacer(Modifier.height(8.dp))
-            list.sortedByDescending { it.createdAt }.forEach { m ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Dot(m.type.color, 14)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
-                        if (m.note.isNotBlank()) Text(m.note)
-                        if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
-                        if (m.from.isNotEmpty()) Text("من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
-                        val n = if (m.group.isNotEmpty() && m.from.isEmpty()) groupSize(m.group) else 0
-                        if (n > 1) Row {
-                            TextButton(onClick = { onResolveGroup(m) }, contentPadding = PaddingValues(0.dp)) {
-                                Text("تصحيح كل كلماته (${n.toArabicDigits()})", fontSize = 12.sp, color = Color(0xFF2E7D32))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            TextButton(onClick = { onDeleteGroup(m) }, contentPadding = PaddingValues(0.dp)) {
-                                Text("حذفه من كل كلماته", fontSize = 12.sp, color = Color(0xFFC62828))
-                            }
-                        }
-                    }
-                    if (m.from.isEmpty()) {
-                        // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
-                        IconButton(onClick = { onResolve(m) }) { Icon(Icons.Default.Check, "تم التصحيح", tint = Color(0xFF2E7D32)) }
-                        IconButton(onClick = { onDelete(m) }) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
-                    }
+            if (own.isNotEmpty()) {
+                Text(word.text, Modifier.fillMaxWidth(), fontFamily = family, fontSize = 34.sp, textAlign = TextAlign.Center)
+                Text("عدد الأخطاء في هذه الكلمة: ${own.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
+                Spacer(Modifier.height(8.dp))
+                own.sortedByDescending { it.createdAt }.forEach { m ->
+                    MistakeRow(m, fmt, onResolve = { onResolve(m) }, onDelete = { onDelete(m) })
+                    HorizontalDivider()
                 }
+            }
+            phrases.forEach { m ->
+                val members = groupMembers(m.group).sortedWith(compareBy({ keyPart(it.wordKey, 0) }, { keyPart(it.wordKey, 1) }, { keyPart(it.wordKey, 2) }))
+                if (own.isNotEmpty()) Spacer(Modifier.height(20.dp))
+                Text(
+                    members.joinToString(" ") { it.wordText }, Modifier.fillMaxWidth(),
+                    fontFamily = family, fontSize = 26.sp, textAlign = TextAlign.Center,
+                )
+                Text("خطأ واحد على عبارة من ${members.size.toArabicDigits()} كلمات", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
+                Spacer(Modifier.height(8.dp))
+                MistakeRow(m, fmt, onResolve = { onResolveGroup(m) }, onDelete = { onDeleteGroup(m) })
                 HorizontalDivider()
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onAddAnother, modifier = Modifier.fillMaxWidth()) { Text("إضافة خطأ آخر على هذه الكلمة") }
+        }
+    }
+}
+
+private fun keyPart(key: String, i: Int): Int = key.split(':').getOrNull(i)?.toIntOrNull() ?: 0
+
+@Composable
+private fun MistakeRow(m: Mistake, fmt: SimpleDateFormat, onResolve: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(m.type.color, 14)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
+            if (m.note.isNotBlank()) Text(m.note)
+            if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
+            if (m.from.isNotEmpty()) Text("من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
+        }
+        if (m.from.isEmpty()) {
+            // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
+            IconButton(onClick = onResolve) { Icon(Icons.Default.Check, "تم التصحيح", tint = Color(0xFF2E7D32)) }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
         }
     }
 }
