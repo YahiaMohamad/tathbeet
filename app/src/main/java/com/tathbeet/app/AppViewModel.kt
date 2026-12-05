@@ -43,11 +43,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     var downloadProgress by mutableStateOf<Int?>(null); private set
     var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
-    /** لون الورق: false = ورقي مائل للصفرة (الافتراضي)، true = أبيض */
-    var paperWhite by mutableStateOf(prefs.getBoolean("paperWhite", false)); private set
+    /** لون الورق: 0 = أبيض، 1 = أصفر ورقي (الافتراضي)، 2 = كريمي فاتح */
+    var paperStyle by mutableIntStateOf(prefs.getInt("paperStyle", 1)); private set
     /** إظهار هيئة الكتاب (كعب الصفحة وحوافها) في عرض الصفحة الواحدة */
     var bookEdges by mutableStateOf(prefs.getBoolean("bookEdges", true)); private set
-    fun choosePaperWhite(v: Boolean) { paperWhite = v; prefs.edit().putBoolean("paperWhite", v).apply() }
+    fun choosePaper(v: Int) { paperStyle = v; prefs.edit().putInt("paperStyle", v).apply() }
     fun chooseBookEdges(v: Boolean) { bookEdges = v; prefs.edit().putBoolean("bookEdges", v).apply() }
     var refreshing by mutableStateOf(false); private set
     /** إيميل الحساب المسجَّل دخوله (فارغ = غير مسجَّل) */

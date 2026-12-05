@@ -86,7 +86,7 @@ private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰن�
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
-    SideEffect { PaperColor = if (vm.paperWhite) Color.White else Color(0xFFFFFBF0) }
+    SideEffect { PaperColor = when (vm.paperStyle) { 0 -> Color.White; 2 -> Color(0xFFFFFBF0); else -> Color(0xFFF8EBC8) } }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = lightColorScheme(primary = Accent, surface = Paper, background = Paper)) {
             MainScreen(vm)
@@ -278,8 +278,9 @@ fun MainScreen(vm: AppViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("لون الورق", fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !vm.paperWhite, onClick = { vm.choosePaperWhite(false) }, label = { Text("ورقي مائل للصفرة") })
-                    FilterChip(selected = vm.paperWhite, onClick = { vm.choosePaperWhite(true) }, label = { Text("أبيض") })
+                    FilterChip(selected = vm.paperStyle == 1, onClick = { vm.choosePaper(1) }, label = { Text("أصفر ورقي") })
+                    FilterChip(selected = vm.paperStyle == 2, onClick = { vm.choosePaper(2) }, label = { Text("كريمي") })
+                    FilterChip(selected = vm.paperStyle == 0, onClick = { vm.choosePaper(0) }, label = { Text("أبيض") })
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
