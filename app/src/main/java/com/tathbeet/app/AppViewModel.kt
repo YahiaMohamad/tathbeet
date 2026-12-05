@@ -47,8 +47,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var paperWhite by mutableStateOf(prefs.getBoolean("paperWhite", false)); private set
     /** إظهار هيئة الكتاب (كعب الصفحة وحوافها) في عرض الصفحة الواحدة */
     var bookEdges by mutableStateOf(prefs.getBoolean("bookEdges", true)); private set
-    fun setPaperWhite(v: Boolean) { paperWhite = v; prefs.edit().putBoolean("paperWhite", v).apply() }
-    fun setBookEdges(v: Boolean) { bookEdges = v; prefs.edit().putBoolean("bookEdges", v).apply() }
+    fun choosePaperWhite(v: Boolean) { paperWhite = v; prefs.edit().putBoolean("paperWhite", v).apply() }
+    fun chooseBookEdges(v: Boolean) { bookEdges = v; prefs.edit().putBoolean("bookEdges", v).apply() }
     var refreshing by mutableStateOf(false); private set
     /** إيميل الحساب المسجَّل دخوله (فارغ = غير مسجَّل) */
     var accountEmail by mutableStateOf(sync.email); private set
