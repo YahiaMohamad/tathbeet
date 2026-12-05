@@ -278,8 +278,8 @@ fun MainScreen(vm: AppViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("لون الورق", fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !vm.paperWhite, onClick = { vm.setPaperWhite(false) }, label = { Text("ورقي مائل للصفرة") })
-                    FilterChip(selected = vm.paperWhite, onClick = { vm.setPaperWhite(true) }, label = { Text("أبيض") })
+                    FilterChip(selected = !vm.paperWhite, onClick = { vm.choosePaperWhite(false) }, label = { Text("ورقي مائل للصفرة") })
+                    FilterChip(selected = vm.paperWhite, onClick = { vm.choosePaperWhite(true) }, label = { Text("أبيض") })
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,7 +287,7 @@ fun MainScreen(vm: AppViewModel) {
                         Text("هيئة الكتاب", fontWeight = FontWeight.Bold)
                         Text("كعب الصفحة وحوافها في عرض الصفحة الواحدة، لتعرف أهي صفحة يمين أم يسار.", fontSize = 12.sp, color = Color.Gray)
                     }
-                    Switch(checked = vm.bookEdges, onCheckedChange = { vm.setBookEdges(it) })
+                    Switch(checked = vm.bookEdges, onCheckedChange = { vm.chooseBookEdges(it) })
                 }
             }
         },
