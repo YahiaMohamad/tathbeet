@@ -394,16 +394,12 @@ private fun Modifier.bookEdge(page: Int): Modifier = drawBehind {
         ),
         topLeft = Offset(x0, 0f), size = Size(w, size.height),
     )
-    val line = Color(0x55000000)
-    val sx = if (spineLeft) 4.dp.toPx() else size.width - 4.dp.toPx()
-    drawLine(line, Offset(sx, 0f), Offset(sx, size.height), 1.5.dp.toPx())
-    val sx2 = if (spineLeft) 8.dp.toPx() else size.width - 8.dp.toPx()
-    drawLine(Color(0x33000000), Offset(sx2, 0f), Offset(sx2, size.height), 1.dp.toPx())
-    // حافّة الأوراق على الجانب الخارجي
-    for (i in 0..2) {
-        val ox = if (spineLeft) size.width - (1 + i * 2).dp.toPx() else (1 + i * 2).dp.toPx()
-        drawLine(Color(0x22000000), Offset(ox, 6.dp.toPx()), Offset(ox, size.height - 6.dp.toPx()), 1.dp.toPx())
-    }
+    // الخطّان الغليظان على الحافّة الخارجية: يمين الصفحة الفردية ويسار الزوجية
+    val outerRight = spineLeft
+    val ox1 = if (outerRight) size.width - 4.dp.toPx() else 4.dp.toPx()
+    drawLine(Color(0x55000000), Offset(ox1, 0f), Offset(ox1, size.height), 1.5.dp.toPx())
+    val ox2 = if (outerRight) size.width - 8.dp.toPx() else 8.dp.toPx()
+    drawLine(Color(0x33000000), Offset(ox2, 0f), Offset(ox2, size.height), 1.dp.toPx())
 }
 
 private sealed interface Slot {
