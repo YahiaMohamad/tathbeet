@@ -44,6 +44,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var downloadProgress by mutableStateOf<Int?>(null); private set
     var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
     /** لون الورق: 0 = أبيض، 1 = أصفر ورقي (الافتراضي)، 2 = كريمي فاتح */
+    // ---------- التحديث من داخل التطبيق ----------
+    private val updater = Updater(app)
+    /** إصدار أحدث متاح (null = لا شيء أو أُجِّل) */
+    var update by mutableStateOf<Updater.Release?>(null); private set
+    /** تقدّم التنزيل 0..1 أثناء التنزيل، وإلا null */
+    var updateProgress by mutableStateOf<Float?>(null); private set
+    var checkingUpdate by mutableStateOf(false); private set
+    private var pendingApk: File? = null
+
+    /** التحقق تلقائيًا مرة كل 6 ساعات على الأكثر، أو فورًا عند طلب المستخدم */
+    fun checkUpdate(manual: Boolean) {
+        if (checkingUpdate || updateProgress != null) return
+        val now = System.currentTimeMillis()
+        if (!manual && now - prefs.getLong("lastUpdateCheck", 0L) < 6 * 3_600_000L) return
+        viewModelScope.launch {
+            checkingUpdate = true
+            try {
+                val r = updater.newer()
+                prefs.edit().putLong("lastUpdateCheck", now).apply()
+                update = r
+                if (manual && r == null) message = "أنت على آخر إصدار"
+            } catch (e: Exception) {
+                if (manual) message = "تعذّر التحقق من التحديث، تحقّق من الاتصال بالإنترنت"
+            } finally { checkingUpdate = false }
+        }
+    }
+
+    fun dismissUpdate() { update = null }
+
+    fun startUpdate() {
+        val r = update ?: return
+        if (updateProgress != null) return
+        viewModelScope.launch {
+            updateProgress = 0f
+            try {
+                val apk = updater.download(r) { updateProgress = it }
+                update = null
+                installApk(apk)
+            } catch (e: Exception) {
+                message = "تعذّر تنزيل التحديث، تحقّق من الاتصال بالإنترنت وأعد المحاولة"
+            } finally { updateProgress = null }
+        }
+    }
+
+    private fun installApk(apk: File) {
+        if (!updater.canInstall()) {
+            // يلزم السماح للتطبيق بالتثبيت مرة واحدة، ثم نكمل عند العودة إليه
+            pendingApk = apk
+            message = "اسمح لتثبيت الحفظ بتثبيت التطبيقات، ثم ارجع إليه ليكتمل التحديث"
+            getApplication<Application>().startActivity(updater.unknownSourcesIntent())
+        } else {
+            pendingApk = null
+            getApplication<Application>().startActivity(updater.installIntent(apk))
+        }
+    }
+
+    private fun resumePendingInstall() {
+        val apk = pendingApk ?: return
+        if (apk.exists() && updater.canInstall()) installApk(apk)
+    }
+
     var paperStyle by mutableIntStateOf(prefs.getInt("paperStyle", 1)); private set
     /** إظهار هيئة الكتاب (كعب الصفحة وحوافها) في عرض الصفحة الواحدة */
     var bookEdges by mutableStateOf(prefs.getBoolean("bookEdges", true)); private set
@@ -140,6 +201,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startSession()
         refreshTeachers(force = false)
         refreshRequests()
+        resumePendingInstall()
+        checkUpdate(manual = false)
     }
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
