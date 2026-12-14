@@ -271,6 +271,34 @@ fun MainScreen(vm: AppViewModel) {
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
 
+    vm.update?.let { r ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissUpdate() },
+            title = { Text("تحديث جديد") },
+            text = {
+                Text(
+                    "يتوفر إصدار أحدث (رقم ${r.build.toArabicDigits()})" +
+                        if (r.size > 0) "، حجمه نحو ${(r.size / 1_048_576).coerceAtLeast(1).toInt().toArabicDigits()} ميغابايت." else ".",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.startUpdate() }) { Text("تحديث الآن") } },
+            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("لاحقًا") } },
+        )
+    }
+    vm.updateProgress?.let { p ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("جارٍ تنزيل التحديث") },
+            text = {
+                Column {
+                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Text("${(p * 100).toInt().toArabicDigits()}٪", color = Color.Gray)
+                }
+            },
+            confirmButton = {},
+        )
+    }
     if (showSettings) AlertDialog(
         onDismissRequest = { showSettings = false },
         title = { Text("الإعدادات") },
@@ -281,6 +309,12 @@ fun MainScreen(vm: AppViewModel) {
                     FilterChip(selected = vm.paperStyle == 1, onClick = { vm.choosePaper(1) }, label = { Text("أصفر ورقي") })
                     FilterChip(selected = vm.paperStyle == 2, onClick = { vm.choosePaper(2) }, label = { Text("كريمي") })
                     FilterChip(selected = vm.paperStyle == 0, onClick = { vm.choosePaper(0) }, label = { Text("أبيض") })
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("التحديث", fontWeight = FontWeight.Bold)
+                Text("الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE.toArabicDigits()})", fontSize = 12.sp, color = Color.Gray)
+                OutlinedButton(onClick = { vm.checkUpdate(manual = true) }, enabled = !vm.checkingUpdate) {
+                    Text(if (vm.checkingUpdate) "جارٍ التحقق…" else "التحقق من التحديث")
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

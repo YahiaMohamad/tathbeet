@@ -14,8 +14,9 @@ android {
         applicationId = "com.tathbeet.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        // رقم الإصدار = رقم تشغيل البناء على GitHub (نفس رقم وسم الإصدار build-N)، فيعرف التطبيق أن هناك أحدث
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4
+        versionName = "0.5"
 
         // إعدادات Firebase (ليست أسرارًا). إن لم يوجد الملف تبقى المزامنة معطّلة ويعمل التطبيق محليًا.
         val fb = Properties().apply {
