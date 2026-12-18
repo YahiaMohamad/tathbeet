@@ -161,6 +161,8 @@ fun MainScreen(vm: AppViewModel) {
                                 onClick = { menuOpen = false; showDashboard = true })
                             DropdownMenuItem(text = { Text("قائمة الأخطاء (${mistakes.size.toArabicDigits()})") },
                                 onClick = { menuOpen = false; showList = true })
+                            if (profileState.current != SELF) DropdownMenuItem(text = { Text("تحديث أخطاء الطالب") },
+                                onClick = { menuOpen = false; vm.refreshStudentSelf(force = true) })
                             DropdownMenuItem(text = { Text("الحسابات والربط") },
                                 onClick = { menuOpen = false; showProfiles = true })
                             DropdownMenuItem(text = { Text("استيراد ملف أخطاء") },
@@ -775,7 +777,7 @@ private fun MistakeRow(m: Mistake, fmt: SimpleDateFormat, onResolve: () -> Unit,
             Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
             if (m.note.isNotBlank()) Text(m.note)
             if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
-            if (m.from.isNotEmpty()) Text("من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
+            if (m.from.isNotEmpty()) Text(if (m.from.startsWith("الطالب ")) "سجّله ${m.from} لنفسه" else "من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
         }
         if (m.from.isEmpty()) {
             // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
