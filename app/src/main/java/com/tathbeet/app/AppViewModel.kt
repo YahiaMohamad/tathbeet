@@ -122,11 +122,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     private fun studentKey(id: String) = "s_$id"
     private fun teacherKey(linkId: String) = "t_$linkId"
+    /** ما سجّله الطالب لنفسه، كما يراه شيخه */
+    private fun selfKey(id: String) = "x_$id"
     private fun currentKey(): String = profiles.value.current.let { if (it == SELF) SELF else studentKey(it) }
 
     /** الملفات المعروضة الآن: مصحفي = أخطائي + ما ورد من مشايخي، أو ملف الطالب المختار */
     private val viewKeys = profiles.state.map { st ->
-        if (st.current == SELF) listOf(SELF) + st.teachers.filter { it.status == "accepted" }.map { teacherKey(it.linkId) } else listOf(studentKey(st.current))
+        if (st.current == SELF) listOf(SELF) + st.teachers.filter { it.status == "accepted" }.map { teacherKey(it.linkId) } else listOf(studentKey(st.current), selfKey(st.current))
     }.distinctUntilChanged()
 
     /** كل الأخطاء المعروضة بما فيها المصحَّحة (للإحصائيات) */
@@ -203,6 +205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshRequests()
         resumePendingInstall()
         checkUpdate(manual = false)
+        refreshStudentSelf()
     }
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
@@ -213,6 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- تسجيل الأخطاء ----------
     private fun markDirty(key: String) {
+        if (key == SELF) prefs.edit().putBoolean("selfDirty", true).apply()
         if (key.startsWith("s_")) profiles.updateStudent(key.removePrefix("s_")) { it.copy(dirty = true) }
     }
 
@@ -296,6 +300,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         flushPending()
         profiles.update { it.copy(current = id) }
         startSession()
+        refreshStudentSelf()
     }
 
     /** اسم الشيخ كما يظهر للطالب: اسم حساب جوجل */
@@ -358,6 +363,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (profiles.value.current == id) switchProfile(SELF)
         storeFor(studentKey(id)).deleteFile()
         stores.remove(studentKey(id))
+        storeFor(selfKey(id)).deleteFile()
+        stores.remove(selfKey(id))
         profiles.update { st -> st.copy(students = st.students.filterNot { it.id == id }) }
     }
 
@@ -406,7 +413,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             profiles.updateStudent(st.id) { it.copy(dirty = false, lastSentAt = System.currentTimeMillis(), parts = parts) }
             sent++
         }
+        // الطالب: أخطاؤه الشخصية تظهر لشيوخه المرتبطين (كتابة لكل شيخ، ولا شيء إن لم يتغيّر)
+        val accepted = profiles.value.teachers.filter { it.status == "accepted" }
+        if (accepted.isNotEmpty() && prefs.getBoolean("selfDirty", false)) {
+            val own = storeFor(SELF).items.value.filter { it.from.isEmpty() && it.resolvedAt == 0L }.sortedByDescending { it.createdAt }
+            val lines = ArrayList<Mistake>()
+            var bytes = 0
+            for (m in own) {
+                val n = MistakeStore.encodeMistakes(listOf(m)).toByteArray().size + 1
+                if (bytes + n > 800_000) break
+                bytes += n; lines += m
+            }
+            val data = MistakeStore.encodeMistakes(lines)
+            accepted.forEach { sync.pushSelf(it.linkId, data, lines.size) }
+            prefs.edit().putBoolean("selfDirty", false).apply()
+        }
         return sent
+    }
+
+    private val selfFetchedAt = HashMap<String, Long>()
+
+    /** الشيخ: جلب ما سجّله الطالب المعروض لنفسه (قراءة مستند واحد، وبحد أدنى دقيقتين بين مرة وأخرى) */
+    fun refreshStudentSelf(force: Boolean = false) {
+        val id = profiles.value.current
+        if (id == SELF || !sync.signedIn) return
+        val st = profiles.value.students.firstOrNull { it.id == id && it.status == "accepted" } ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - (selfFetchedAt[id] ?: 0L) < 2 * 60_000) return
+        selfFetchedAt[id] = now
+        viewModelScope.launch {
+            try {
+                val data = sync.fetchSelf(st.linkId)
+                storeFor(selfKey(id)).replaceAll(MistakeStore.decodeMistakes(data, "الطالب ${st.name}"), emptyList())
+                if (force) message = "تم تحديث أخطاء ${st.name}"
+            } catch (e: Exception) {
+                if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
+            }
+        }
     }
 
     fun sendNow() {
@@ -443,15 +486,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 for (t in profiles.value.teachers.filter { it.status != "pending" && it.linkId !in mineIds }) unlinkLocal(t.linkId)
                 var updated = 0
                 var accepted = 0
+                var newlyAccepted = false
                 for (r in mine) {
                     val known = profiles.value.teachers.find { it.linkId == r.id }
                     if (r.status == "accepted") {
                         accepted++
                         if (known == null || known.status != "accepted" || r.updatedAt > known.updatedAt) { applyRemote(r.id, r); updated++ }
+                        if (known?.status != "accepted") { prefs.edit().putBoolean("selfDirty", true).apply(); newlyAccepted = true }
                     }
                     val link = TeacherLink(r.id, r.teacherName, if (r.status == "accepted") r.updatedAt else (known?.updatedAt ?: 0L), r.teacherEmail, r.status)
                     profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.linkId == r.id } + link) }
                 }
+                if (newlyAccepted) flushPending()
                 if (force || updated > 0) message = when {
                     updated > 0 -> "وصلت تحديثات من الشيخ"
                     else -> "لا جديد من الشيخ"

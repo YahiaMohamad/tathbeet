@@ -199,6 +199,8 @@ class Sync(context: Context) {
         val mistakes: String,
         val sessions: String,
         val updatedAt: Long,
+        /** أخطاء الطالب التي سجّلها لنفسه (يكتبها الطالب، ويقرؤها الشيخ) */
+        val selfData: String = "",
     )
 
     /** الطالب: كل المستندات الموجَّهة لإيميله (استعلام واحد، وقراءة لكل مستند) */
@@ -218,6 +220,18 @@ class Sync(context: Context) {
         }
         return r.copy(mistakes = (listOf(r.mistakes) + extra).filter { it.isNotEmpty() }.joinToString("\n"))
     }
+
+    /** الطالب: إرسال أخطائه الشخصية القائمة إلى شيخ (كتابة واحدة) */
+    fun pushSelf(linkId: String, data: String, count: Int) {
+        if (!ready || auth.currentUser == null) return
+        links().document(linkId).update(
+            mapOf("selfData" to data, "selfCount" to count, "selfAt" to FieldValue.serverTimestamp()),
+        ).addOnFailureListener { Log.e(TAG, "pushSelf failed", it) }
+    }
+
+    /** الشيخ: أخطاء طالب واحد التي سجّلها لنفسه (قراءة مستند واحد) */
+    suspend fun fetchSelf(linkId: String): String =
+        links().document(linkId).get(Source.SERVER).await().getString("selfData").orEmpty()
 
     private fun DocumentSnapshot.toRemote() = Remote(
         id = id,

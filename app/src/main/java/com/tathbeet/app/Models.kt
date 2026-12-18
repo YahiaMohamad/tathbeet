@@ -34,6 +34,8 @@ enum class MistakeType(val label: String, val hint: String, val color: Color) {
     FORGOT_AYAH_START("نسيان بداية الآية", "سمع آخر الآية السابقة ولم يستطع البدء", Color(0xFF8E24AA)),
     MISSED_WAQF("ترك الوقف اللازم", "لم يقف عند موضع الوقف اللازم", Color(0xFF43A047)),
     TASHKEEL("خطأ في التشكيل أو التجويد", "مثال: لم يُقلقل الباء، لم يفتح اللام", Color(0xFF795548)),
+    // يُضاف في النهاية دائمًا: الإصدارات الأقدم تتجاهل ما لا تعرفه
+    STUCK_MIDWAY("التعثّر في وسط الآية", "توقّف في وسط الآية ولم يعرف كيف يكمل؛ ضع العلامة على الكلمة التي توقّف عندها", Color(0xFFD81B60)),
 }
 
 data class Mistake(
