@@ -53,11 +53,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var checkingUpdate by mutableStateOf(false); private set
     private var pendingApk: File? = null
 
-    /** التحقق تلقائيًا مرة كل 6 ساعات على الأكثر، أو فورًا عند طلب المستخدم */
+    /** التحقق تلقائيًا عند كل فتح للتطبيق (بفاصل 5 دقائق على الأكثر)، أو فورًا عند طلب المستخدم */
     fun checkUpdate(manual: Boolean) {
         if (checkingUpdate || updateProgress != null) return
         val now = System.currentTimeMillis()
-        if (!manual && now - prefs.getLong("lastUpdateCheck", 0L) < 6 * 3_600_000L) return
+        if (!manual && now - prefs.getLong("lastUpdateCheck", 0L) < 5 * 60_000L) return
         viewModelScope.launch {
             checkingUpdate = true
             try {

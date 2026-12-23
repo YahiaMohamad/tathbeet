@@ -115,6 +115,11 @@ fun MainScreen(vm: AppViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var replayIntro by rememberSaveable { mutableStateOf(false) }
+    var skipLogin by rememberSaveable { mutableStateOf(false) }
+    val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
+    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
+    // عرض التحديث بعد الشرح وتسجيل الدخول واختيار الدور، حتى لا تتراكم النوافذ
+    val startupDone = !showIntro && !needLogin && profileState.roleChosen
     var confirmClear by remember { mutableStateOf(false) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -275,7 +280,7 @@ fun MainScreen(vm: AppViewModel) {
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
 
-    vm.update?.let { r ->
+    vm.update?.takeIf { startupDone }?.let { r ->
         AlertDialog(
             onDismissRequest = { vm.dismissUpdate() },
             title = { Text("تحديث جديد") },
@@ -345,11 +350,8 @@ fun MainScreen(vm: AppViewModel) {
         if (vm.addTeacher(email)) showAddTeacher = false
     }
     // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
-    val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
     if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
     // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
-    var skipLogin by rememberSaveable { mutableStateOf(false) }
-    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
     if (needLogin) LoginGate(
         busy = vm.signingIn, error = vm.signInError,
         onSignIn = { vm.signIn(ctx) },
