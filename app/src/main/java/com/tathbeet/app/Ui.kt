@@ -114,6 +114,7 @@ fun MainScreen(vm: AppViewModel) {
     var showList by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var replayIntro by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -344,7 +345,6 @@ fun MainScreen(vm: AppViewModel) {
         if (vm.addTeacher(email)) showAddTeacher = false
     }
     // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
-    var replayIntro by rememberSaveable { mutableStateOf(false) }
     val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
     if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
     // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
