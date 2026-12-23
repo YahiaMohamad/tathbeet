@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -319,6 +320,7 @@ fun MainScreen(vm: AppViewModel) {
                     Text(if (vm.checkingUpdate) "جارٍ التحقق…" else "التحقق من التحديث")
                 }
                 Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { showSettings = false; replayIntro = true }) { Text("إعادة شرح التطبيق") }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("هيئة الكتاب", fontWeight = FontWeight.Bold)
@@ -341,15 +343,19 @@ fun MainScreen(vm: AppViewModel) {
     if (showAddTeacher) AddTeacherDialog(onDismiss = { showAddTeacher = false }) { email ->
         if (vm.addTeacher(email)) showAddTeacher = false
     }
+    // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
+    var replayIntro by rememberSaveable { mutableStateOf(false) }
+    val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
+    if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
     // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
     var skipLogin by rememberSaveable { mutableStateOf(false) }
-    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin
+    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
     if (needLogin) LoginGate(
         busy = vm.signingIn, error = vm.signInError,
         onSignIn = { vm.signIn(ctx) },
         onSkip = { skipLogin = true },
     )
-    if (!needLogin && !profileState.roleChosen) RoleDialog(
+    if (!needLogin && !showIntro && !profileState.roleChosen) RoleDialog(
         onChoose = { role ->
             // «لاحقًا» (0): تظهر الخيارات كلها حتى يختار من «الحسابات والربط»
             vm.chooseRole(student = role == 1 || role == 3 || role == 0, teacher = role == 2 || role == 3 || role == 0)
@@ -779,7 +785,7 @@ private fun MistakeRow(m: Mistake, fmt: SimpleDateFormat, onResolve: () -> Unit,
             if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
             if (m.from.isNotEmpty()) Text(if (m.from.startsWith("الطالب ")) "سجّله ${m.from} لنفسه" else "من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
         }
-        if (m.from.isEmpty()) {
+        if (m.from.isEmpty() || m.from.startsWith("الطالب ")) {
             // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
             IconButton(onClick = onResolve) { Icon(Icons.Default.Check, "تم التصحيح", tint = Color(0xFF2E7D32)) }
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
@@ -1102,4 +1108,154 @@ private fun RoleDialog(onChoose: (Int) -> Unit) {
         },
         confirmButton = { TextButton(onClick = { onChoose(0) }) { Text("لاحقًا") } },
     )
+}
+
+
+// ---------- الشرح التعريفي ----------
+private val Green = Color(0xFF1B5E20)
+private val GreenSoft = Color(0xFFE3F1E5)
+
+private class IntroSlide(val title: String, val body: String, val points: List<String>, val art: @Composable () -> Unit)
+
+@Composable
+private fun IntroCircle(content: @Composable () -> Unit) {
+    Box(Modifier.size(190.dp).clip(CircleShape).background(GreenSoft), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun MiniMushaf() {
+    val marks = mapOf(1 to MistakeType.entries[0].color, 5 to MistakeType.entries[1].color, 9 to MistakeType.entries[3].color)
+    Column(
+        Modifier.size(width = 130.dp, height = 150.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFBF0))
+            .border(1.5.dp, Green, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        repeat(6) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(4) { col ->
+                    val c = marks[row * 4 + col] ?: Color(0xFFBDBDBD)
+                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonBadge(label: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Text(label.take(1), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun Onboarding(onDone: () -> Unit) {
+    val slides = remember {
+        listOf(
+            IntroSlide(
+                "مرحبًا بك في تثبيت الحفظ",
+                "رفيقك لمراجعة حفظ القرآن وتثبيته على مصحف المدينة، صفحةً صفحة وكلمةً كلمة.",
+                listOf("يُسمَّع لك أو تُسمِّع غيرك", "تُسجَّل مواضع الخطأ على الكلمة نفسها", "تعود إليها وتراجعها حتى تثبت"),
+            ) { IntroCircle { MiniMushaf() } },
+            IntroSlide(
+                "سجِّل الخطأ بلمسة",
+                "أثناء الاستماع، حدِّد الكلمة التي أخطأ فيها القارئ ثم اختر نوع الخطأ.",
+                listOf("اضغط مطوّلًا على الكلمة", "اسحب لتحديد عدة كلمات، فتُحسب خطأً واحدًا على العبارة", "عند تصحيح الخطأ يختفي من المصحف ويُحسب في الإحصائيات"),
+            ) {
+                IntroCircle {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ", fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(SelectColor.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 2.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MistakeType.entries.take(4).forEach { Dot(it.color, 22) }
+                        }
+                    }
+                }
+            },
+            IntroSlide(
+                "أنواع الأخطاء بألوان ثابتة",
+                "لكل نوع لون لا يتغيّر، فتعرف نوع الخطأ بنظرة واحدة.",
+                MistakeType.entries.map { it.label },
+            ) {
+                IntroCircle {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MistakeType.entries.chunked(4).forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { rowItems.forEach { Dot(it.color, 26) } }
+                        }
+                    }
+                }
+            },
+            IntroSlide(
+                "اربط الطالب بشيخه",
+                "يطلب الطالب الانضمام إلى شيخه بإيميل جوجل، ويقبل الشيخ أو يرفض.",
+                listOf("بعد القبول يرى الشيخ أخطاء الطالب ويتابع تقدّمه", "يسجّل الطالب أخطاءه لنفسه فتظهر لشيخه أيضًا", "يستطيع الشيخ حذف أي خطأ أو تصحيحه", "التطبيق يعمل بلا حساب أيضًا لمصحفك الخاص"),
+            ) {
+                IntroCircle {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PersonBadge("طالب", Color(0xFF00897B))
+                        Text("⟵ طلب", fontSize = 13.sp, color = Color.Gray)
+                        PersonBadge("شيخ", Green)
+                    }
+                }
+            },
+        )
+    }
+    val pager = rememberPagerState(pageCount = { slides.size })
+    val scope = rememberCoroutineScope()
+    val last = pager.currentPage == slides.lastIndex
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = {},
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                    TextButton(onClick = onDone, modifier = Modifier.alpha(if (last) 0f else 1f)) { Text("تخطّي", color = Color.Gray) }
+                }
+                HorizontalPager(pager, modifier = Modifier.weight(1f).fillMaxWidth()) { i ->
+                    val s = slides[i]
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        s.art()
+                        Spacer(Modifier.height(24.dp))
+                        Text(s.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(10.dp))
+                        Text(s.body, textAlign = TextAlign.Center, color = Color.Gray)
+                        Spacer(Modifier.height(16.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            s.points.forEachIndexed { k, p ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (i == 2) Dot(MistakeType.entries[k].color, 14)
+                                    else Icon(Icons.Default.Check, null, tint = Green, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(p, fontSize = 15.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (pager.currentPage > 0) OutlinedButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Text("السابق") }
+                    else Spacer(Modifier.width(88.dp))
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+                        repeat(slides.size) { k ->
+                            Box(
+                                Modifier.padding(3.dp).height(8.dp).width(if (k == pager.currentPage) 22.dp else 8.dp)
+                                    .clip(CircleShape).background(if (k == pager.currentPage) Green else Color(0xFFC8D6CA)),
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                        colors = ButtonDefaults.buttonColors(containerColor = Green),
+                    ) { Text(if (last) "ابدأ" else "التالي") }
+                }
+            }
+        }
+    }
 }

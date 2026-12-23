@@ -25,7 +25,7 @@ service cloud.firestore {
         (request.auth.token.email_verified == true
           && resource.data.teacherEmail == request.auth.token.email
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['data', 'sessions', 'count', 'parts', 'v', 'updatedAt', 'teacherName', 'teacherUid', 'status'])
+               .hasOnly(['data', 'sessions', 'count', 'parts', 'v', 'updatedAt', 'teacherName', 'teacherUid', 'status', 'selfOps'])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])
               || request.resource.data.status in ['accepted', 'declined'])
           && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherUid'])
@@ -33,7 +33,7 @@ service cloud.firestore {
         ||
         (resource.data.studentUid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['selfData', 'selfCount', 'selfAt']))
+               .hasOnly(['selfData', 'selfCount', 'selfAt', 'selfOps']))
       );
 
       // الحذف: الطالب (يلغي طلبه) أو الشيخ (يفصل الطالب)

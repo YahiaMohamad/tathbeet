@@ -201,6 +201,8 @@ class Sync(context: Context) {
         val updatedAt: Long,
         /** أخطاء الطالب التي سجّلها لنفسه (يكتبها الطالب، ويقرؤها الشيخ) */
         val selfData: String = "",
+        /** طلبات الشيخ على أخطاء الطالب الشخصية: «المعرّف|وقت التصحيح»، والوقت 0 يعني حذف */
+        val selfOps: List<String> = emptyList(),
     )
 
     /** الطالب: كل المستندات الموجَّهة لإيميله (استعلام واحد، وقراءة لكل مستند) */
@@ -229,6 +231,20 @@ class Sync(context: Context) {
         ).addOnFailureListener { Log.e(TAG, "pushSelf failed", it) }
     }
 
+    /** الشيخ: حذف/تصحيح أخطاء سجّلها الطالب لنفسه (كتابة واحدة، ويطبّقها جهاز الطالب عند التحديث) */
+    fun sendSelfOps(linkId: String, ops: List<String>, onFail: () -> Unit) {
+        if (!ready || auth.currentUser == null || ops.isEmpty()) return
+        links().document(linkId).update("selfOps", FieldValue.arrayUnion(*ops.toTypedArray()))
+            .addOnFailureListener { Log.e(TAG, "sendSelfOps failed", it); onFail() }
+    }
+
+    /** الطالب: بعد تطبيق طلبات الشيخ */
+    fun clearSelfOps(linkId: String) {
+        if (!ready || auth.currentUser == null) return
+        links().document(linkId).update("selfOps", emptyList<String>())
+            .addOnFailureListener { Log.e(TAG, "clearSelfOps failed", it) }
+    }
+
     /** الشيخ: أخطاء طالب واحد التي سجّلها لنفسه (قراءة مستند واحد) */
     suspend fun fetchSelf(linkId: String): String =
         links().document(linkId).get(Source.SERVER).await().getString("selfData").orEmpty()
@@ -243,6 +259,7 @@ class Sync(context: Context) {
         mistakes = getString("data").orEmpty(),
         sessions = getString("sessions").orEmpty(),
         updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
+        selfOps = (get("selfOps") as? List<*>)?.filterIsInstance<String>().orEmpty(),
     )
 
     companion object {

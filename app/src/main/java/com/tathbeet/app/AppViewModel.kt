@@ -105,6 +105,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (apk.exists() && updater.canInstall()) installApk(apk)
     }
 
+    /** الشرح التعريفي عند أول فتح */
+    var onboarded by mutableStateOf(prefs.getBoolean("onboarded", false)); private set
+    fun finishOnboarding() { onboarded = true; prefs.edit().putBoolean("onboarded", true).apply() }
+
     var paperStyle by mutableIntStateOf(prefs.getInt("paperStyle", 1)); private set
     /** إظهار هيئة الكتاب (كعب الصفحة وحوافها) في عرض الصفحة الواحدة */
     var bookEdges by mutableStateOf(prefs.getBoolean("bookEdges", true)); private set
@@ -239,6 +243,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         markDirty(currentKey())
     }
 
+    /** خطأ سجّله الطالب لنفسه ويراه شيخه: يستطيع الشيخ حذفه أو تصحيحه، ويصل ذلك لجهاز الطالب */
+    private fun isStudentOwn(m: Mistake) = m.from.startsWith("الطالب ") && profiles.value.current != SELF
+
+    private fun hiddenKey(id: String) = "hid_$id"
+
+    private fun studentSelfOp(ms: List<Mistake>, resolve: Boolean) {
+        val id = profiles.value.current
+        val st = profiles.value.students.firstOrNull { it.id == id && it.status == "accepted" } ?: return
+        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا"; return }
+        val ids = ms.map { it.id }.toSet()
+        val at = if (resolve) System.currentTimeMillis() else 0L
+        sync.sendSelfOps(st.linkId, ids.map { "$it|$at" }) { message = "تعذّر إرسال الطلب إلى الطالب، تحقّق من الاتصال بالإنترنت" }
+        prefs.edit().putStringSet(hiddenKey(id), (prefs.getStringSet(hiddenKey(id), emptySet()).orEmpty() + ids)).apply()
+        val store = storeFor(selfKey(id))
+        store.replaceAll(store.items.value.filterNot { it.id in ids }, emptyList())
+        message = if (resolve) "تم التصحيح، ويظهر للطالب عند تحديث جهازه" else "تم الحذف، ويظهر للطالب عند تحديث جهازه"
+    }
+
     private fun ownOnly(m: Mistake): Boolean {
         if (m.from.isNotEmpty()) {
             message = "هذا الخطأ مسجَّل من الشيخ ${m.from}، ويُعدَّل من جهازه"
@@ -247,7 +269,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    private fun groupOf(m: Mistake) = allMistakes.value.filter { it.group == m.group && it.resolvedAt == 0L }
+
     fun resolveMistake(m: Mistake) {
+        if (isStudentOwn(m)) { studentSelfOp(listOf(m), true); return }
         if (!ownOnly(m)) return
         storeFor(currentKey()).resolve(m.id, System.currentTimeMillis())
         startSession(); session?.let { it.resolved++ }
@@ -255,6 +280,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resolveGroup(m: Mistake) {
+        if (isStudentOwn(m)) { studentSelfOp(groupOf(m).ifEmpty { listOf(m) }, true); return }
         if (!ownOnly(m)) return
         val n = allMistakes.value.count { it.group == m.group && it.resolvedAt == 0L }
         storeFor(currentKey()).resolveGroup(m.group, System.currentTimeMillis())
@@ -263,11 +289,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteMistake(m: Mistake) {
+        if (isStudentOwn(m)) { studentSelfOp(listOf(m), false); return }
         if (!ownOnly(m)) return
         storeFor(currentKey()).remove(m.id); markDirty(currentKey())
     }
 
     fun deleteGroup(m: Mistake) {
+        if (isStudentOwn(m)) { studentSelfOp(groupOf(m).ifEmpty { listOf(m) }, false); return }
         if (!ownOnly(m)) return
         storeFor(currentKey()).removeGroup(m.group); markDirty(currentKey())
     }
@@ -444,7 +472,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val data = sync.fetchSelf(st.linkId)
-                storeFor(selfKey(id)).replaceAll(MistakeStore.decodeMistakes(data, "الطالب ${st.name}"), emptyList())
+                val all = MistakeStore.decodeMistakes(data, "الطالب ${st.name}")
+                // ما طلب الشيخ حذفه ولم يطبّقه جهاز الطالب بعد يبقى مخفيًّا
+                val hidden = prefs.getStringSet(hiddenKey(id), emptySet()).orEmpty() intersect all.map { it.id }.toSet()
+                prefs.edit().putStringSet(hiddenKey(id), hidden).apply()
+                storeFor(selfKey(id)).replaceAll(all.filterNot { it.id in hidden }, emptyList())
                 if (force) message = "تم تحديث أخطاء ${st.name}"
             } catch (e: Exception) {
                 if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
@@ -487,17 +519,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var updated = 0
                 var accepted = 0
                 var newlyAccepted = false
+                var opsApplied = false
                 for (r in mine) {
                     val known = profiles.value.teachers.find { it.linkId == r.id }
                     if (r.status == "accepted") {
                         accepted++
                         if (known == null || known.status != "accepted" || r.updatedAt > known.updatedAt) { applyRemote(r.id, r); updated++ }
+                        if (r.selfOps.isNotEmpty()) {
+                            // الشيخ حذف أو صحّح أخطاء سجّلتها لنفسي: تُطبَّق هنا ثم تُحدَّث نسخته
+                            val own = storeFor(SELF)
+                            for (op in r.selfOps) {
+                                val id = op.substringBefore('|'); val at = op.substringAfter('|', "0").toLongOrNull() ?: 0L
+                                if (at == 0L) own.remove(id) else own.resolve(id, at)
+                            }
+                            sync.clearSelfOps(r.id)
+                            prefs.edit().putBoolean("selfDirty", true).apply()
+                            opsApplied = true
+                        }
                         if (known?.status != "accepted") { prefs.edit().putBoolean("selfDirty", true).apply(); newlyAccepted = true }
                     }
                     val link = TeacherLink(r.id, r.teacherName, if (r.status == "accepted") r.updatedAt else (known?.updatedAt ?: 0L), r.teacherEmail, r.status)
                     profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.linkId == r.id } + link) }
                 }
-                if (newlyAccepted) flushPending()
+                if (newlyAccepted || opsApplied) flushPending()
+                if (opsApplied) message = "طبّق الشيخ تعديلات على أخطائك الشخصية"
                 if (force || updated > 0) message = when {
                     updated > 0 -> "وصلت تحديثات من الشيخ"
                     else -> "لا جديد من الشيخ"
