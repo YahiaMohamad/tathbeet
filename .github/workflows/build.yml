@@ -19,6 +19,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      # مفتاح التوقيع يُحفظ في أسرار GitHub (KEYSTORE_BASE64) لا في الريبو العام
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
+          elif [ ! -f app/release.keystore ]; then
+            echo "::warning::لا يوجد مفتاح توقيع؛ يُبنى الملف بمفتاح الاختبار"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::لن يُنشر إصدار بلا مفتاح التوقيع الأصلي، لأن التحديث فوق النسخ المثبّتة سيفشل"
+              exit 1
+            fi
+          fi
       - run: gradle assembleRelease --no-daemon
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
