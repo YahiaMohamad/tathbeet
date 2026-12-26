@@ -4,6 +4,31 @@ rules_version = '2';
 // الطالب ينشئ الطلب بإيميل الشيخ، والشيخ (بإيميله الموثَّق) يقبل أو يرفض ويكتب الأخطاء والجلسات.
 service cloud.firestore {
   match /databases/{database}/documents {
+    // أخطاء «مصحفي» الشخصية: لصاحب الحساب وحده (يقرؤها ويكتبها تطبيقا «تثبيت» و«مشهود»)
+    match /users/{uid}/mistakes/{id} {
+      function mine() { return request.auth != null && request.auth.uid == uid; }
+      function valid() {
+        let d = request.resource.data;
+        return id.size() <= 40
+          && d.keys().hasAll(['word', 'text', 'page', 'type', 'note', 'group', 'at', 'resolved', 'updatedAt', 'deleted'])
+          && d.keys().size() <= 20
+          && d.word is string && d.word.size() <= 20
+          && d.text is string && d.text.size() <= 500
+          && d.page is int && d.page >= 1 && d.page <= 604
+          && d.type is string && d.type.size() <= 60
+          && d.note is string && d.note.size() <= 5000
+          && d.group is string && d.group.size() <= 40
+          && d.at is int && d.resolved is int && d.updatedAt is int
+          && d.deleted is bool;
+      }
+      allow read: if mine();
+      allow create: if mine() && valid();
+      // الأحدث هو الذي يمشي: لا تُقبل كتابة أقدم مما على الخادم
+      allow update: if mine() && valid() && request.resource.data.updatedAt >= resource.data.updatedAt;
+      // المسح يكون بـ deleted = true، لا بحذف المستند
+      allow delete: if false;
+    }
+
     match /links/{linkId} {
       // الطالب ينشئ طلبًا باسمه فقط، ومعرّف المستند يبدأ بـ uid الطالب
       allow create: if request.auth != null

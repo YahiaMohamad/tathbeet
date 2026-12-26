@@ -275,10 +275,25 @@ fun MainScreen(vm: AppViewModel) {
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("حذف جميع أخطاء «${vm.profileLabel(profileState)}»؟") },
-        text = { Text("لا يمكن استعادتها إلا من ملف مُصدَّر سابقًا.") },
+        text = { Text((if (vm.selfSynced) "تُمسح من حسابك ومن أجهزتك الأخرى أيضًا. " else "") + "لا يمكن استعادتها إلا من ملف مُصدَّر سابقًا.") },
         confirmButton = { TextButton(onClick = { vm.clearCurrent(); confirmClear = false }) { Text("حذف") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
+
+    vm.accountQuestion?.let { q ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("أخطاء من حساب آخر") },
+            text = {
+                Text(
+                    "على هذا الهاتف أخطاء (${q.count.toArabicDigits()}) تتبع الحساب ${q.oldEmail}.\n" +
+                        "هل تضيفها إلى الحساب ${q.newEmail}؟ إن اخترت «لا» فستبقى محفوظة لصاحبها، وتظهر عند دخوله مرة أخرى.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.answerAccountQuestion(true) }) { Text("أضِفها") } },
+            dismissButton = { TextButton(onClick = { vm.answerAccountQuestion(false) }) { Text("لا") } },
+        )
+    }
 
     vm.update?.takeIf { startupDone }?.let { r ->
         AlertDialog(

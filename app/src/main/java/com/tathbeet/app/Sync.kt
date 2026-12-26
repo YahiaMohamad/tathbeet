@@ -19,6 +19,9 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 
@@ -51,6 +54,7 @@ class Sync(context: Context) {
 
     val signedIn: Boolean get() = ready && auth.currentUser != null
     val email: String get() = if (ready) auth.currentUser?.email.orEmpty().lowercase() else ""
+    val uid: String get() = if (ready) auth.currentUser?.uid.orEmpty() else ""
     val displayName: String
         get() = if (ready) auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: email.substringBefore('@') else ""
 
@@ -92,6 +96,45 @@ class Sync(context: Context) {
         auth.signOut()
         runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
     }
+
+    // ---------- أخطاء «مصحفي» على الحساب ----------
+    private fun selfMistakes() = db.collection("users").document(uid).collection("mistakes")
+
+    /** استماع لأخطاء الحساب كلها؛ يصل ما تغيّر من أي جهاز أو تطبيق */
+    fun listenSelf(onDocs: (List<SyncDoc>, Boolean) -> Unit, onFail: () -> Unit): ListenerRegistration? {
+        if (!signedIn) return null
+        return selfMistakes().addSnapshotListener(MetadataChanges.INCLUDE) { snap, error ->
+            if (error != null || snap == null) {
+                Log.e(TAG, "listenSelf failed", error); onFail()
+            } else onDocs(snap.documents.map { it.toSyncDoc() }, !snap.metadata.isFromCache)
+        }
+    }
+
+    /** كتابة خطأ واحد. الدمج يُبقي أي حقول أضافها تطبيق آخر */
+    fun putSelf(d: SyncDoc) {
+        if (!signedIn) return
+        selfMistakes().document(d.id).set(
+            mapOf(
+                "word" to d.word, "text" to d.text, "page" to d.page, "type" to d.type, "note" to d.note,
+                "group" to d.group, "at" to d.at, "resolved" to d.resolved, "updatedAt" to d.updatedAt, "deleted" to d.deleted,
+            ),
+            SetOptions.merge(),
+        ).addOnFailureListener { Log.e(TAG, "putSelf failed", it) }
+    }
+
+    private fun DocumentSnapshot.toSyncDoc() = SyncDoc(
+        id = id,
+        word = getString("word").orEmpty(),
+        text = getString("text").orEmpty(),
+        page = getLong("page")?.toInt() ?: 1,
+        type = getString("type").orEmpty(),
+        note = getString("note").orEmpty(),
+        group = getString("group").orEmpty(),
+        at = getLong("at") ?: 0L,
+        resolved = getLong("resolved") ?: 0L,
+        updatedAt = getLong("updatedAt") ?: 0L,
+        deleted = getBoolean("deleted") ?: false,
+    )
 
     // ---------- الطالب: طلب الانضمام لشيخ ----------
     /** معرّف المستند: (uid الطالب + إيميل الشيخ)، فلا حاجة لانتظار الشبكة لمعرفته */
@@ -239,9 +282,9 @@ class Sync(context: Context) {
     }
 
     /** الطالب: بعد تطبيق طلبات الشيخ */
-    fun clearSelfOps(linkId: String) {
-        if (!ready || auth.currentUser == null) return
-        links().document(linkId).update("selfOps", emptyList<String>())
+    fun clearSelfOps(linkId: String, done: List<String>) {
+        if (!ready || auth.currentUser == null || done.isEmpty()) return
+        links().document(linkId).update("selfOps", FieldValue.arrayRemove(*done.toTypedArray()))
             .addOnFailureListener { Log.e(TAG, "clearSelfOps failed", it) }
     }
 

@@ -33,6 +33,7 @@ jobs:
               exit 1
             fi
           fi
+      - run: gradle testReleaseUnitTest --no-daemon
       - run: gradle assembleRelease --no-daemon
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}

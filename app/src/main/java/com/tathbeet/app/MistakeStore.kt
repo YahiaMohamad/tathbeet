@@ -21,6 +21,9 @@ class MistakeStore(context: Context, fileName: String) {
     val items: StateFlow<List<Mistake>> = _items
     val sessions: StateFlow<List<Session>> = _sessions
 
+    /** تعذّرت قراءة الملف: لا يُفهم خلو القائمة على أنه مسح */
+    var loadFailed = false; private set
+
     init { load() }
 
     fun addAll(ms: List<Mistake>) = update { it + ms }
@@ -84,7 +87,7 @@ class MistakeStore(context: Context, fileName: String) {
                 _items.value = (0 until arr.length()).mapNotNull { fromJson(arr.getJSONObject(it)) }
                 _sessions.value = decodeSessions(root.optString("sessions", ""))
             }
-        }
+        }.onFailure { loadFailed = true }
     }
 
     private fun toJson(m: Mistake) = JSONObject().apply {
@@ -135,6 +138,11 @@ class MistakeStore(context: Context, fileName: String) {
                 )
             }.getOrNull()
         }.toList()
+
+        /** حفظ قائمة حساب جانبًا: الأخطاء ثم فاصل ثم الجلسات */
+        fun encodeState(ms: List<Mistake>, ss: List<Session>): String = encodeMistakes(ms) + "\u000C" + encodeSessions(ss)
+        fun decodeState(text: String): Pair<List<Mistake>, List<Session>> =
+            decodeMistakes(text.substringBefore('\u000C'), "") to decodeSessions(text.substringAfter('\u000C', ""))
 
         fun encodeSessions(ss: List<Session>): String = ss.joinToString("\n") { s ->
             listOf(s.id, s.start.toString(), s.end.toString(), s.added.toString(), s.resolved.toString(),

@@ -148,7 +148,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         combine(keys.map { storeFor(it).sessions }) { arr -> arr.flatMap { it } }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    // ---------- أخطاء «مصحفي» على الحساب ----------
+    private val cloud = CloudSelf(
+        app, sync, prefs, storeFor(SELF),
+        onRemoteApplied = { markDirty(SELF); flushPending() },
+        onError = { message = it },
+    )
+    var accountQuestion by mutableStateOf<CloudSelf.Question?>(null); private set
+
+    private fun startCloud() {
+        accountQuestion = cloud.question()
+        cloud.start()
+    }
+
+    fun answerAccountQuestion(merge: Boolean) {
+        accountQuestion = null
+        cloud.switchAccount(merge)
+        markDirty(SELF)
+        flushPending()
+    }
+
+    /** هل يُمسح من الأجهزة الأخرى أيضًا؟ */
+    val selfSynced: Boolean get() = profiles.value.current == SELF && sync.signedIn && cloud.mayShare
+
     init {
+        viewModelScope.launch { storeFor(SELF).items.collect { cloud.onLocalChanged() } }
         loadMeta()
         // الشيخ لا يحتفظ إلا بطلاب قبِلهم (يُسقَط ما بقي من إصدارات سابقة)
         profiles.update { st ->
@@ -205,6 +229,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onForeground() {
         accountEmail = sync.email
         startSession()
+        startCloud()
         refreshTeachers(force = false)
         refreshRequests()
         resumePendingInstall()
@@ -216,6 +241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onBackground() {
         endSession()
         flushPending()
+        cloud.stop()
     }
 
     // ---------- تسجيل الأخطاء ----------
@@ -409,6 +435,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             accountEmail = sync.email
             if (err != null) { signInError = err; message = err; return@launch }
             message = "تم تسجيل الدخول: ${sync.email}"
+            startCloud()
             flushPending()
             refreshTeachers(force = true)
             refreshRequests(force = false, minGapMs = 0)
@@ -418,6 +445,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut(activity: android.content.Context) {
         viewModelScope.launch {
             endSession(); flushPending()
+            cloud.stop()
             sync.signOut(activity)
             accountEmail = ""
             requests = emptyList()
@@ -443,7 +471,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         // الطالب: أخطاؤه الشخصية تظهر لشيوخه المرتبطين (كتابة لكل شيخ، ولا شيء إن لم يتغيّر)
         val accepted = profiles.value.teachers.filter { it.status == "accepted" }
-        if (accepted.isNotEmpty() && prefs.getBoolean("selfDirty", false)) {
+        if (accepted.isNotEmpty() && cloud.mayShare && prefs.getBoolean("selfDirty", false)) {
             val own = storeFor(SELF).items.value.filter { it.from.isEmpty() && it.resolvedAt == 0L }.sortedByDescending { it.createdAt }
             val lines = ArrayList<Mistake>()
             var bytes = 0
@@ -528,11 +556,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (r.selfOps.isNotEmpty()) {
                             // الشيخ حذف أو صحّح أخطاء سجّلتها لنفسي: تُطبَّق هنا ثم تُحدَّث نسخته
                             val own = storeFor(SELF)
-                            for (op in r.selfOps) {
+                            // ما لم يصل هذا الجهازَ بعد يبقى طلبه حتى يطبّقه
+                            val done = r.selfOps.filter { cloud.knows(it.substringBefore('|')) }
+                            for (op in done) {
                                 val id = op.substringBefore('|'); val at = op.substringAfter('|', "0").toLongOrNull() ?: 0L
                                 if (at == 0L) own.remove(id) else own.resolve(id, at)
                             }
-                            sync.clearSelfOps(r.id)
+                            sync.clearSelfOps(r.id, done)
                             prefs.edit().putBoolean("selfDirty", true).apply()
                             opsApplied = true
                         }
