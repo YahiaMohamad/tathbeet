@@ -61,7 +61,7 @@ class Sync(context: Context) {
     // ---------- الهوية ----------
     /** يرجع null عند النجاح، أو رسالة الخطأ المناسبة */
     suspend fun signInWithGoogle(activity: Context): String? {
-        if (!googleReady) return "تسجيل الدخول بجوجل غير مفعّل بعد في هذا الإصدار"
+        if (!googleReady) return "الدخول بجوجل لسه مش شغال في الإصدار ده"
         val manager = CredentialManager.create(activity)
         suspend fun attempt(option: CredentialOption): androidx.credentials.Credential =
             manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
@@ -79,15 +79,15 @@ class Sync(context: Context) {
                 val g = GoogleIdTokenCredential.createFrom(cred.data)
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(g.idToken, null)).await()
                 null
-            } else "تعذّر تسجيل الدخول بهذا الحساب"
+            } else "معرفناش ندخل بالحساب ده"
         } catch (e: GetCredentialCancellationException) {
-            "أُلغي تسجيل الدخول"
+            "لغيت تسجيل الدخول"
         } catch (e: NoCredentialException) {
             Log.e(TAG, "no credential", e)
-            "لم يعثر الجهاز على حساب جوجل صالح. حدِّث «خدمات Google Play» ثم أعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
+            "الموبايل مش لاقي حساب جوجل ينفع. حدّث «خدمات Google Play» وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
         } catch (e: Exception) {
             Log.e(TAG, "google sign-in failed", e)
-            "تعذّر تسجيل الدخول، تحقّق من الاتصال بالإنترنت وأعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
+            "تسجيل الدخول منفعش، اتأكد من النت وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
         }
     }
 

@@ -29,6 +29,8 @@ android {
         // معرّف عميل الويب (من google-services.json، نوع client_type 3) لتسجيل الدخول بجوجل
         buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"${fb.getProperty("webClientId", "")}\"")
     }
+    // كتالوج تطبيقاتنا: نسخة منه تُرفق مع التطبيق
+    sourceSets["main"].assets.srcDir("../catalog")
     signingConfigs {
         // مفتاح ثابت حتى تُثبَّت التحديثات فوق النسخة السابقة دون حذفها
         // كلمة السر تُقرأ من أسرار GitHub (KEYSTORE_PASSWORD) ولا تُكتب في الكود

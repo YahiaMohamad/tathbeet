@@ -1,0 +1,48 @@
+{
+  "publisher": {
+    "name": "يحيى محمد",
+    "about": "بنعمل تطبيقات بسيطة بتساعد المصلّي والحافظ والإمام."
+  },
+  "apps": [
+    {
+      "id": "com.tathbeet.app",
+      "name": "تثبيت الحفظ",
+      "tagline": "حتى لا يتفلَّت",
+      "description": "سجّل أخطاء الحفظ على كلمات مصحف المدينة وراجعها، مع شيخك أو لوحدك.",
+      "icon": "icons/tathbeet.png",
+      "screenshots": [],
+      "apk": "https://github.com/YahiaMohamad/tathbeet/releases/latest/download/tathbeet.apk",
+      "visible": true
+    },
+    {
+      "id": "com.salahpath.app.adhan",
+      "name": "ميقات",
+      "tagline": "الأذان في معاده",
+      "description": "أذان الصلوات الخمس بتوقيت القاهرة، من غير نت.",
+      "icon": "icons/miqat.png",
+      "screenshots": ["shots/miqat1.jpg", "shots/miqat2.jpg"],
+      "apk": "https://github.com/YahiaMohamad/adhan/releases/latest",
+      "visible": true
+    },
+    {
+      "id": "com.mashhood.app",
+      "name": "مشهود",
+      "tagline": "رفيق الإمام",
+      "description": "سجّل اللي صلّيت بيه، وخطّط للي جاي، وحدّد المقطع من المصحف.",
+      "icon": "icons/mashhood.png",
+      "screenshots": [],
+      "apk": "https://github.com/YahiaMohamad/mashhood/releases/latest/download/mashhood.apk",
+      "visible": true
+    },
+    {
+      "id": "com.salahpath.app.azkar",
+      "name": "طمأنينة",
+      "tagline": "أذكارك وأدعيتك",
+      "description": "الأذكار والأدعية من غير نت، وبيفتكر وصلت لفين.",
+      "icon": "icons/tumaanina.png",
+      "screenshots": [],
+      "apk": "https://github.com/YahiaMohamad/azkar/releases/latest/download/tumaanina.apk",
+      "visible": true
+    }
+  ]
+}

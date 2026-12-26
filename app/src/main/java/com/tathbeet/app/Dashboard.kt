@@ -79,7 +79,7 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard("أخطاء قائمة", active.toArabicDigits(), Modifier.weight(1f))
-                        StatCard("صُحِّحت", resolved.toArabicDigits(), Modifier.weight(1f), Good)
+                        StatCard("اتصحّحت", resolved.toArabicDigits(), Modifier.weight(1f), Good)
                         StatCard("نسبة التصحيح", "٪${fixRate.toArabicDigits()}", Modifier.weight(1f), Good)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -110,12 +110,12 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
                                 Text("${(a + r).toArabicDigits()}", Modifier.width(36.dp), fontSize = 12.sp)
                             }
                         }
-                        Text("اللون الفاتح: ما صُحِّح منها", fontSize = 11.sp, color = Color.Gray)
+                        Text("اللون الفاتح: اللي اتصحّح منها", fontSize = 11.sp, color = Color.Gray)
                     }
                 }
 
                 item { Section("الجلسات") }
-                if (sorted.isEmpty()) item { Text("لا توجد جلسات بعد", color = Color.Gray) }
+                if (sorted.isEmpty()) item { Text("لسه مفيش جلسات", color = Color.Gray) }
                 items(sorted, key = { it.id }) { s ->
                     val pagesText = if (s.pages.isEmpty()) "" else {
                         val a = s.pages.min(); val b = s.pages.max()
@@ -137,8 +137,8 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
                     }
                 }
 
-                item { Section("السور (الأكثر أخطاءً لكل صفحة أولًا)") }
-                if (surahStats.isEmpty()) item { Text("لا توجد أخطاء بعد", color = Color.Gray) }
+                item { Section("السور (الأكتر أخطاء في الصفحة الأول)") }
+                if (surahStats.isEmpty()) item { Text("لسه مفيش أخطاء", color = Color.Gray) }
                 items(surahStats, key = { "s${it.surah}" }) { st ->
                     val max = surahStats.first().perPage.coerceAtLeast(0.01)
                     Column(Modifier.padding(vertical = 5.dp)) {
@@ -150,7 +150,7 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth((st.perPage / max).toFloat()).background(DashAccent.copy(alpha = 0.7f)))
                         }
                         Text(
-                            "قائمة: ${st.active.toArabicDigits()} • صُحِّحت: ${st.resolved.toArabicDigits()}",
+                            "قائمة: ${st.active.toArabicDigits()} • اتصحّحت: ${st.resolved.toArabicDigits()}",
                             fontSize = 12.sp, color = Color.Gray,
                         )
                     }

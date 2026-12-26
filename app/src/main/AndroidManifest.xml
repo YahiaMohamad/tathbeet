@@ -5,6 +5,13 @@
     <!-- التحديث من داخل التطبيق: فتح مثبّت أندرويد لملف APK المنزَّل -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- لمعرفة هل تطبيقاتنا الأخرى متثبّتة، فيظهر «افتح» بدل «نزّل» -->
+    <queries>
+        <package android:name="com.salahpath.app.adhan" />
+        <package android:name="com.salahpath.app.azkar" />
+        <package android:name="com.mashhood.app" />
+    </queries>
+
     <application
         android:label="تثبيت الحفظ"
         android:icon="@mipmap/ic_launcher"

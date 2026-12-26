@@ -66,7 +66,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update = r
                 if (manual && r == null) message = "أنت على آخر إصدار"
             } catch (e: Exception) {
-                if (manual) message = "تعذّر التحقق من التحديث، تحقّق من الاتصال بالإنترنت"
+                if (manual) message = "معرفناش نشوف فيه تحديث ولا لأ، اتأكد من النت"
             } finally { checkingUpdate = false }
         }
     }
@@ -83,7 +83,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 update = null
                 installApk(apk)
             } catch (e: Exception) {
-                message = "تعذّر تنزيل التحديث، تحقّق من الاتصال بالإنترنت وأعد المحاولة"
+                message = "التحديث منزلش، اتأكد من النت وجرّب تاني"
             } finally { updateProgress = null }
         }
     }
@@ -92,7 +92,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!updater.canInstall()) {
             // يلزم السماح للتطبيق بالتثبيت مرة واحدة، ثم نكمل عند العودة إليه
             pendingApk = apk
-            message = "اسمح لتثبيت الحفظ بتثبيت التطبيقات، ثم ارجع إليه ليكتمل التحديث"
+            message = "اسمح لتثبيت الحفظ يثبّت التطبيقات، وارجع تاني عشان التحديث يكمل"
             getApplication<Application>().startActivity(updater.unknownSourcesIntent())
         } else {
             pendingApk = null
@@ -277,19 +277,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun studentSelfOp(ms: List<Mistake>, resolve: Boolean) {
         val id = profiles.value.current
         val st = profiles.value.students.firstOrNull { it.id == id && it.status == "accepted" } ?: return
-        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا"; return }
+        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول"; return }
         val ids = ms.map { it.id }.toSet()
         val at = if (resolve) System.currentTimeMillis() else 0L
-        sync.sendSelfOps(st.linkId, ids.map { "$it|$at" }) { message = "تعذّر إرسال الطلب إلى الطالب، تحقّق من الاتصال بالإنترنت" }
+        sync.sendSelfOps(st.linkId, ids.map { "$it|$at" }) { message = "الدعوة موصلتش للطالب، اتأكد من النت" }
         prefs.edit().putStringSet(hiddenKey(id), (prefs.getStringSet(hiddenKey(id), emptySet()).orEmpty() + ids)).apply()
         val store = storeFor(selfKey(id))
         store.replaceAll(store.items.value.filterNot { it.id in ids }, emptyList())
-        message = if (resolve) "تم التصحيح، ويظهر للطالب عند تحديث جهازه" else "تم الحذف، ويظهر للطالب عند تحديث جهازه"
+        message = if (resolve) "اتصحّح، وهيظهر للطالب لما موبايله يحدّث" else "اتحذف، وهيظهر للطالب لما موبايله يحدّث"
     }
 
     private fun ownOnly(m: Mistake): Boolean {
         if (m.from.isNotEmpty()) {
-            message = "هذا الخطأ مسجَّل من الشيخ ${m.from}، ويُعدَّل من جهازه"
+            message = "الخطأ ده سجّله الشيخ ${m.from}، وبيتعدّل من موبايله"
             return false
         }
         return true
@@ -377,9 +377,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val known = profiles.value.students.map { it.linkId }.toSet()
                 requests = sync.fetchRequests().filter { it.id !in known }
-                if (force) message = if (requests.isEmpty()) "لا طلبات انضمام جديدة" else "لديك ${requests.size} طلب انضمام"
+                if (force) message = if (requests.isEmpty()) "مفيش طلبات انضمام جديدة" else "عندك ${requests.size} طلب انضمام"
             } catch (e: Exception) {
-                if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
+                if (force) message = "التحديث منفعش، اتأكد من النت"
             } finally { requestsBusy = false }
         }
     }
@@ -395,10 +395,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (st.students.any { it.linkId == r.id }) st
                         else st.copy(students = st.students + StudentProfile(newId(), r.studentName.ifBlank { r.studentEmail }, r.studentEmail, r.id, status = "accepted"))
                     }
-                    message = "أصبح ${r.studentName.ifBlank { r.studentEmail }} من طلابك"
-                } else message = "رُفض الطلب"
+                    message = "${r.studentName.ifBlank { r.studentEmail }} بقى من طلابك"
+                } else message = "رفضت الطلب"
             } catch (e: Exception) {
-                message = "تعذّر الرد على الطلب، تحقّق من الاتصال بالإنترنت"
+                message = "ردّك موصلش، اتأكد من النت"
             }
         }
     }
@@ -434,7 +434,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             signingIn = false
             accountEmail = sync.email
             if (err != null) { signInError = err; message = err; return@launch }
-            message = "تم تسجيل الدخول: ${sync.email}"
+            message = "سجّلت دخول: ${sync.email}"
             startCloud()
             flushPending()
             refreshTeachers(force = true)
@@ -449,7 +449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sync.signOut(activity)
             accountEmail = ""
             requests = emptyList()
-            message = "تم تسجيل الخروج"
+            message = "سجّلت خروج"
         }
     }
 
@@ -505,20 +505,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val hidden = prefs.getStringSet(hiddenKey(id), emptySet()).orEmpty() intersect all.map { it.id }.toSet()
                 prefs.edit().putStringSet(hiddenKey(id), hidden).apply()
                 storeFor(selfKey(id)).replaceAll(all.filterNot { it.id in hidden }, emptyList())
-                if (force) message = "تم تحديث أخطاء ${st.name}"
+                if (force) message = "أخطاء ${st.name} اتحدّثت"
             } catch (e: Exception) {
-                if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
+                if (force) message = "التحديث منفعش، اتأكد من النت"
             }
         }
     }
 
     fun sendNow() {
-        if (!sync.ready) { message = "المزامنة غير مفعّلة بعد في هذا الإصدار"; return }
-        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا من «الحسابات والربط»"; return }
+        if (!sync.ready) { message = "المزامنة لسه مش شغالة في الإصدار ده"; return }
+        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول من «الحسابات والربط»"; return }
         endSession()
         val n = flushPending()
         startSession()
-        message = if (n > 0) "تم الإرسال، ويصل للطالب فور اتصال الجهاز بالإنترنت" else "لا توجد تعديلات جديدة للإرسال"
+        message = if (n > 0) "اتبعت، وهيوصل للطالب أول ما يكون فيه نت" else "مفيش تعديلات جديدة تتبعت"
     }
 
     private fun applyRemote(linkId: String, r: Sync.Remote) {
@@ -572,13 +572,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.linkId == r.id } + link) }
                 }
                 if (newlyAccepted || opsApplied) flushPending()
-                if (opsApplied) message = "طبّق الشيخ تعديلات على أخطائك الشخصية"
+                if (opsApplied) message = "الشيخ عدّل على أخطائك اللي مسجّلها لنفسك"
                 if (force || updated > 0) message = when {
-                    updated > 0 -> "وصلت تحديثات من الشيخ"
-                    else -> "لا جديد من الشيخ"
+                    updated > 0 -> "فيه جديد وصل من الشيخ"
+                    else -> "مفيش جديد من الشيخ"
                 }
             } catch (e: Exception) {
-                if (force) message = "تعذّر التحديث، تحقّق من الاتصال بالإنترنت"
+                if (force) message = "التحديث منفعش، اتأكد من النت"
             } finally {
                 refreshing = false
             }
@@ -589,16 +589,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addTeacher(rawEmail: String): Boolean {
         val e = rawEmail.trim().lowercase()
         if (!Regex("^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$").matches(e)) {
-            message = "اكتب إيميل جوجل صحيحًا للشيخ"; return false
+            message = "اكتب إيميل جوجل صح للشيخ"; return false
         }
-        if (!sync.signedIn) { message = "سجّل الدخول بحساب جوجل أولًا"; return false }
-        if (e == sync.email) { message = "هذا إيميلك أنت، اكتب إيميل الشيخ"; return false }
-        if (profiles.value.teachers.any { it.teacherEmail == e }) { message = "أرسلت طلبًا إلى هذا الشيخ من قبل"; return false }
+        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول"; return false }
+        if (e == sync.email) { message = "ده إيميلك انت، اكتب إيميل الشيخ"; return false }
+        if (profiles.value.teachers.any { it.teacherEmail == e }) { message = "انت بعت طلب للشيخ ده قبل كده"; return false }
         val id = sync.requestTeacher(myLabel(), e) { err ->
-            message = "تعذّر إرسال الطلب: ${err.message?.take(80).orEmpty()}"
+            message = "الطلب متبعتش: ${err.message?.take(80).orEmpty()}"
         } ?: return false
         profiles.update { it.copy(teachers = it.teachers + TeacherLink(id, "", 0, e, "pending")) }
-        message = "أُرسل الطلب إلى الشيخ، وبانتظار قبوله"
+        message = "الطلب راح للشيخ، ومستنيين يقبله"
         return true
     }
 
@@ -609,9 +609,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 sync.reRequest(myLabel(), t.teacherEmail)
                 profiles.update { st -> st.copy(teachers = st.teachers.map { if (it.linkId == linkId) it.copy(status = "pending") else it }) }
-                message = "أُعيد الطلب إلى الشيخ، وبانتظار قبوله"
+                message = "الطلب اتبعت للشيخ تاني، ومستنيين يقبله"
             } catch (e: Exception) {
-                message = "تعذّرت إعادة الطلب: ${e.message?.take(80).orEmpty()}"
+                message = "الطلب متبعتش تاني: ${e.message?.take(80).orEmpty()}"
             }
         }
     }
@@ -642,15 +642,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 downloadProgress = done
             }
             downloadProgress = null
-            message = if (failed == 0) "تم تنزيل المصحف كاملًا، ويمكن استخدامه الآن دون اتصال"
-            else "تعذّر تنزيل $failed صفحة، أعد المحاولة"
+            message = if (failed == 0) "المصحف نزل كامل، وتقدر تستخدمه من غير نت"
+            else "فيه $failed صفحة منزلتش، جرّب تاني"
         }
     }
 
     fun exportIntent(): Intent? {
         val store = storeFor(currentKey())
         if (store.items.value.isEmpty()) {
-            message = "لا توجد أخطاء مسجّلة بعد"; return null
+            message = "لسه مفيش أخطاء متسجّلة"; return null
         }
         val ctx = getApplication<Application>()
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
@@ -663,7 +663,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, "إرسال ملف الأخطاء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return Intent.createChooser(send, "ابعت ملف الأخطاء").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     fun importFrom(uri: Uri) {
@@ -675,9 +675,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val n = storeFor(currentKey()).importJson(text)
                 if (n > 0) markDirty(currentKey())
-                message = if (n == 0) "هذه الأخطاء موجودة مسبقًا" else "تم استيراد الأخطاء: ${n.toArabicDigits()}"
+                message = if (n == 0) "الأخطاء دي موجودة أصلًا" else "الأخطاء اللي اتضافت: ${n.toArabicDigits()}"
             } catch (e: Exception) {
-                message = "هذا الملف ليس ملف أخطاء صالحًا"
+                message = "الملف ده مش ملف أخطاء"
             }
         }
     }
