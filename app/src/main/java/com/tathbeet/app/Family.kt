@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -137,6 +138,7 @@ private fun AppCard(app: FamilyApp) {
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = {
+                    Insider.count("family_tap")
                     val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))
                     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 },
@@ -148,8 +150,10 @@ private fun AppCard(app: FamilyApp) {
 
 /** «عن الناشر» ومعها بقية تطبيقاتنا */
 @Composable
-fun PublisherDialog(onDismiss: () -> Unit) {
+fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    var feedback by rememberSaveable { mutableStateOf(false) }
+    if (feedback) FeedbackDialog(accountEmail, onDismiss = { feedback = false })
     val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -161,6 +165,8 @@ fun PublisherDialog(onDismiss: () -> Unit) {
                 catalog?.let { c ->
                     Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(c.about)
+                    Button(onClick = { feedback = true }, modifier = Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
+                    Text("بنعدّ أرقام استخدام من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 12.sp, color = Color.Gray)
                     HorizontalDivider()
                     Text("تطبيقاتنا التانية", fontWeight = FontWeight.Bold)
                     c.apps.filter { it.id != context.packageName }.forEach { AppCard(it) }

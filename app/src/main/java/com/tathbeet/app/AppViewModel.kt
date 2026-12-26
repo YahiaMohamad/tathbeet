@@ -38,6 +38,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val profiles = ProfileRepo(app)
     private val prefs = app.getSharedPreferences("app", 0)
 
+    init { Insider.init(app) }
+
     var chapters by mutableStateOf<List<Chapter>>(emptyList()); private set
     var hafsFamily by mutableStateOf<FontFamily?>(null); private set
     var message by mutableStateOf<String?>(null)
@@ -64,6 +66,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val r = updater.newer()
                 prefs.edit().putLong("lastUpdateCheck", now).apply()
                 update = r
+                if (r != null && prefs.getInt("updateShownFor", 0) != r.build) {
+                    prefs.edit().putInt("updateShownFor", r.build).apply()
+                    Insider.count("update_shown")
+                }
                 if (manual && r == null) message = "أنت على آخر إصدار"
             } catch (e: Exception) {
                 if (manual) message = "معرفناش نشوف فيه تحديث ولا لأ، اتأكد من النت"
@@ -78,11 +84,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (updateProgress != null) return
         viewModelScope.launch {
             updateProgress = 0f
+            Insider.count("update_tapped")
             try {
                 val apk = updater.download(r) { updateProgress = it }
                 update = null
+                Insider.count("update_downloaded")
                 installApk(apk)
             } catch (e: Exception) {
+                Insider.count("update_failed")
                 message = "التحديث منزلش، اتأكد من النت وجرّب تاني"
             } finally { updateProgress = null }
         }
@@ -227,6 +236,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** التطبيق ظهر أمام المستخدم */
     fun onForeground() {
+        Insider.user(accountEmail)
+        Insider.start()
         accountEmail = sync.email
         startSession()
         startCloud()
@@ -239,6 +250,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
     fun onBackground() {
+        Insider.user(accountEmail)
+        Insider.stop()
         endSession()
         flushPending()
         cloud.stop()
@@ -264,6 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         storeFor(currentKey()).addAll(entries.map { (key, text, p) ->
             Mistake(newId(), key, text, p, type, note, now, group)
         })
+        Insider.count(if (profiles.value.current == SELF) "mistake_self" else "mistake_sheikh")
         startSession()
         session?.let { it.added += entries.size }
         markDirty(currentKey())
@@ -284,6 +298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putStringSet(hiddenKey(id), (prefs.getStringSet(hiddenKey(id), emptySet()).orEmpty() + ids)).apply()
         val store = storeFor(selfKey(id))
         store.replaceAll(store.items.value.filterNot { it.id in ids }, emptyList())
+        Insider.count(if (resolve) "mistake_resolved" else "mistake_deleted")
         message = if (resolve) "اتصحّح، وهيظهر للطالب لما موبايله يحدّث" else "اتحذف، وهيظهر للطالب لما موبايله يحدّث"
     }
 
@@ -301,6 +316,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (isStudentOwn(m)) { studentSelfOp(listOf(m), true); return }
         if (!ownOnly(m)) return
         storeFor(currentKey()).resolve(m.id, System.currentTimeMillis())
+        Insider.count("mistake_resolved")
         startSession(); session?.let { it.resolved++ }
         markDirty(currentKey())
     }
@@ -310,6 +326,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!ownOnly(m)) return
         val n = allMistakes.value.count { it.group == m.group && it.resolvedAt == 0L }
         storeFor(currentKey()).resolveGroup(m.group, System.currentTimeMillis())
+        Insider.count("mistake_resolved")
         startSession(); session?.let { it.resolved += n }
         markDirty(currentKey())
     }
@@ -317,12 +334,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteMistake(m: Mistake) {
         if (isStudentOwn(m)) { studentSelfOp(listOf(m), false); return }
         if (!ownOnly(m)) return
+        Insider.count("mistake_deleted")
         storeFor(currentKey()).remove(m.id); markDirty(currentKey())
     }
 
     fun deleteGroup(m: Mistake) {
         if (isStudentOwn(m)) { studentSelfOp(groupOf(m).ifEmpty { listOf(m) }, false); return }
         if (!ownOnly(m)) return
+        Insider.count("mistake_deleted")
         storeFor(currentKey()).removeGroup(m.group); markDirty(currentKey())
     }
 
@@ -433,7 +452,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val err = sync.signInWithGoogle(activity)
             signingIn = false
             accountEmail = sync.email
-            if (err != null) { signInError = err; message = err; return@launch }
+            if (err != null) { Insider.count("signin_failed"); signInError = err; message = err; return@launch }
+            Insider.user(sync.email)
+            Insider.count("signin_ok")
             message = "سجّلت دخول: ${sync.email}"
             startCloud()
             flushPending()
@@ -448,6 +469,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             cloud.stop()
             sync.signOut(activity)
             accountEmail = ""
+            Insider.user("")
             requests = emptyList()
             message = "سجّلت خروج"
         }

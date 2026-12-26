@@ -121,6 +121,19 @@ fun MainScreen(vm: AppViewModel) {
     val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
     // عرض التحديث بعد الشرح وتسجيل الدخول واختيار الدور، حتى لا تتراكم النوافذ
     val startupDone = !showIntro && !needLogin && profileState.roleChosen
+    // وقت كل شاشة
+    val screenName = when {
+        showIntro -> "onboarding"
+        needLogin -> "signin"
+        showPublisher -> "publisher"
+        showSettings -> "settings"
+        showDashboard -> "dashboard"
+        showList -> "list"
+        showIndex -> "index"
+        showProfiles -> "accounts"
+        else -> "main"
+    }
+    LaunchedEffect(screenName) { Insider.screen(screenName) }
     var confirmClear by remember { mutableStateOf(false) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -355,7 +368,7 @@ fun MainScreen(vm: AppViewModel) {
         },
         confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } },
     )
-    if (showPublisher) PublisherDialog(onDismiss = { showPublisher = false })
+    if (showPublisher) PublisherDialog(vm.accountEmail, onDismiss = { showPublisher = false })
     if (showDashboard) DashboardDialog(vm, vm.profileLabel(profileState), onDismiss = { showDashboard = false })
     if (showProfiles) ProfilesSheet(
         vm, profileState,
@@ -373,7 +386,7 @@ fun MainScreen(vm: AppViewModel) {
     if (needLogin) LoginGate(
         busy = vm.signingIn, error = vm.signInError,
         onSignIn = { vm.signIn(ctx) },
-        onSkip = { skipLogin = true },
+        onSkip = { skipLogin = true; Insider.count("signin_skipped") },
     )
     if (!needLogin && !showIntro && !profileState.roleChosen) RoleDialog(
         onChoose = { role ->
