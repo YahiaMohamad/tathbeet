@@ -10,7 +10,11 @@
       "tagline": "حتى لا يتفلَّت",
       "description": "سجّل أخطاء الحفظ على كلمات مصحف المدينة وراجعها، مع شيخك أو لوحدك.",
       "icon": "icons/tathbeet.png",
-      "screenshots": [],
+      "screenshots": [
+        "shots/tathbeet1.jpg",
+        "shots/tathbeet2.jpg",
+        "shots/tathbeet3.jpg"
+      ],
       "apk": "https://github.com/YahiaMohamad/tathbeet/releases/latest/download/tathbeet.apk",
       "visible": true
     },
