@@ -1135,23 +1135,6 @@ private val GreenSoft = Color(0xFFE3F1E5)
 
 private const val SLOGAN = "حتى لا يتفلَّت"
 
-/** آية تشرح الاسم؛ كلمة «لِنُثَبِّتَ» وحدها بلون التطبيق */
-@Composable
-private fun SloganVerse() {
-    Text(
-        androidx.compose.ui.text.buildAnnotatedString {
-            append("﴿ كَذَٰلِكَ ")
-            pushStyle(androidx.compose.ui.text.SpanStyle(color = Green, fontWeight = FontWeight.Bold))
-            append("لِنُثَبِّتَ")
-            pop()
-            append(" بِهِ فُؤَادَكَ ۖ وَرَتَّلْنَاهُ تَرْتِيلًا ﴾")
-        },
-        fontSize = 22.sp, lineHeight = 38.sp, fontFamily = FontFamily.Serif, textAlign = TextAlign.Center,
-    )
-    Text("الفرقان: ٣٢", fontSize = 12.sp, color = Color.Gray)
-    Spacer(Modifier.height(16.dp))
-}
-
 private class IntroSlide(val title: String, val body: String, val points: List<String>, val art: @Composable () -> Unit)
 
 @Composable
@@ -1196,7 +1179,7 @@ private fun Onboarding(onDone: () -> Unit) {
             IntroSlide(
                 "تثبيت الحفظ",
                 "رفيقك لمراجعة حفظ القرآن وتثبيته على مصحف المدينة، صفحةً صفحة وكلمةً كلمة.",
-                emptyList(),
+                listOf("يُسمَّع لك أو تُسمِّع غيرك", "تُسجَّل مواضع الخطأ على الكلمة نفسها", "تعود إليها وتراجعها حتى تثبت"),
             ) { IntroCircle { MiniMushaf() } },
             IntroSlide(
                 "سجِّل الخطأ بلمسة",
@@ -1264,8 +1247,6 @@ private fun Onboarding(onDone: () -> Unit) {
                         if (i == 0) {
                             Spacer(Modifier.height(4.dp))
                             Text(SLOGAN, fontSize = 17.sp, color = Green, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(20.dp))
-                            SloganVerse()
                         }
                         Spacer(Modifier.height(10.dp))
                         Text(s.body, textAlign = TextAlign.Center, color = Color.Gray)
