@@ -1096,7 +1096,7 @@ private fun LoginGate(busy: Boolean, error: String?, onSignIn: () -> Unit, onSki
                 Text(SLOGAN, fontSize = 15.sp, color = Green)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "سجّل دخول بجوجل عشان الشيخ يرتبط بطلابه، وأخطاءك تتزامن بين أجهزتك. ولو مش عايز، عادي، مصحفك هيشتغل من غير حساب.",
+                    "سجّل دخول بجوجل عشان الشيخ يرتبط بطلابه، وأخطاءك تتزامن بين أجهزتك. ولو اشتكيت من حاجة أو طلبت ميزة نقدر نوصلك على طول. ولو مش عايز، عادي، تقدر تبلّغنا من غير ما نعرف انت مين.",
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = Color.Gray,
                 )
                 Spacer(Modifier.height(28.dp))
