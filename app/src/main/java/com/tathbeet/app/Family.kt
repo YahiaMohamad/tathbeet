@@ -32,7 +32,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** مدخل تطبيق في الكتالوج المشترك لتطبيقاتنا (catalog/apps.json) */
+/** مدخل تطبيق في الكتالوج المشترك لتطبيقاتنا (ريبو android-apps؛ وفولدر catalog هنا نسخة ترفق مع التطبيق) */
 data class FamilyApp(
     val id: String, val name: String, val tagline: String, val description: String,
     val icon: String, val screenshots: List<String>, val apk: String,
@@ -45,7 +45,7 @@ data class Catalog(val publisher: String, val about: String, val apps: List<Fami
  * تغيير اسم أو أيقونة أو صور أي تطبيق يكون في الكتالوج وحده.
  */
 object Family {
-    private const val BASE = "https://raw.githubusercontent.com/YahiaMohamad/tathbeet/main/catalog/"
+    private const val BASE = "https://raw.githubusercontent.com/YahiaMohamad/android-apps/main/"
 
     private fun cached(context: Context, path: String) = File(context.cacheDir, "catalog/$path")
 

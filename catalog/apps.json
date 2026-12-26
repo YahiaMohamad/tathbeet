@@ -18,9 +18,13 @@
       "id": "com.salahpath.app.adhan",
       "name": "ميقات",
       "tagline": "الأذان في معاده",
-      "description": "أذان الصلوات الخمس بتوقيت القاهرة، من غير نت.",
+      "description": "أذان الصلوات الخمس بتوقيت القاهرة، وبعد ما تنزّل صوت المؤذن مرة بيشتغل من غير نت. ومعاه ويدجت فيه الصلاة الجاية.",
       "icon": "icons/miqat.png",
-      "screenshots": ["shots/miqat1.jpg", "shots/miqat2.jpg"],
+      "screenshots": [
+        "shots/miqat3.jpg",
+        "shots/miqat4.jpg",
+        "shots/miqat5.jpg"
+      ],
       "apk": "https://github.com/YahiaMohamad/adhan/releases/latest",
       "visible": true
     },
@@ -28,9 +32,13 @@
       "id": "com.mashhood.app",
       "name": "مشهود",
       "tagline": "رفيق الإمام",
-      "description": "سجّل اللي صلّيت بيه، وخطّط للي جاي، وحدّد المقطع من المصحف.",
+      "description": "خطّط هتصلي بإيه، وحدّد المقطع والوقفة من المصحف، واعرف هياخد قد إيه. ومعاه خطة التراويح والتهجد.",
       "icon": "icons/mashhood.png",
-      "screenshots": [],
+      "screenshots": [
+        "shots/mashhood1.jpg",
+        "shots/mashhood2.jpg",
+        "shots/mashhood3.jpg"
+      ],
       "apk": "https://github.com/YahiaMohamad/mashhood/releases/latest/download/mashhood.apk",
       "visible": true
     },
@@ -38,9 +46,13 @@
       "id": "com.salahpath.app.azkar",
       "name": "طمأنينة",
       "tagline": "أذكارك وأدعيتك",
-      "description": "الأذكار والأدعية من غير نت، وبيفتكر وصلت لفين.",
+      "description": "أذكار الصباح والمساء والأدعية من غير نت، وبيفتكر وصلت لفين، ولو حبيت يفكّرك.",
       "icon": "icons/tumaanina.png",
-      "screenshots": [],
+      "screenshots": [
+        "shots/tumaanina1.jpg",
+        "shots/tumaanina2.jpg",
+        "shots/tumaanina3.jpg"
+      ],
       "apk": "https://github.com/YahiaMohamad/azkar/releases/latest/download/tumaanina.apk",
       "visible": true
     }
