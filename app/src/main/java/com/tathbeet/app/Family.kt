@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,6 +89,19 @@ object Family {
         f.writeBytes(bytes)
     }
 
+    /** آخر نسخة محفوظة من versions.json (فارغة لو لسه مانزلتش) */
+    fun localVersions(context: Context): Map<String, FamilyVersion> =
+        runCatching { FamilyRules.parse(cached(context, "versions.json").readText()) }.getOrDefault(emptyMap())
+
+    suspend fun refreshVersions(context: Context): Map<String, FamilyVersion>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = download("versions.json")
+            val versions = FamilyRules.parse(String(bytes))
+            save(context, "versions.json", bytes)
+            versions
+        }.getOrNull()
+    }
+
     suspend fun refresh(context: Context): Catalog? = withContext(Dispatchers.IO) {
         runCatching {
             val bytes = download("apps.json")
@@ -114,9 +130,18 @@ private fun CatalogImage(path: String, modifier: Modifier) {
 }
 
 @Composable
-private fun AppCard(app: FamilyApp) {
+private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
     val context = LocalContext.current
-    val launch = context.packageManager.getLaunchIntentForPackage(app.id)
+    // resumed بيتغيّر لما المستخدم يرجع للشاشة، فالحالة تتقري تاني بعد التثبيت
+    val launch = remember(resumed) { context.packageManager.getLaunchIntentForPackage(app.id) }
+    val installed = remember(resumed) { FamilyDownloads.installed(context, app.id) }
+    val state = FamilyRules.state(installed, latest)
+    val progress = FamilyDownloads.progress[app.id]
+    val open = {
+        val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        Unit
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,14 +161,33 @@ private fun AppCard(app: FamilyApp) {
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            }
+            if (FamilyDownloads.failed[app.id] == true && state != CardState.OPEN) {
+                Text("التنزيل ماكملش. جرّب تاني", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
             Button(
+                enabled = progress == null,
                 onClick = {
                     Insider.count("family_tap")
-                    val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))
-                    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    // من غير versions.json لتطبيق مش متثبّت: رابط التنزيل زي الأول
+                    if (state != CardState.OPEN && latest != null) FamilyDownloads.start(context, app.id, latest) else open()
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (launch != null) "افتح" else "نزّل") }
+            ) {
+                Text(
+                    when {
+                        progress != null -> "${(progress * 100).toInt().toArabicDigits()}٪"
+                        state == CardState.INSTALL -> "نزّل"
+                        state == CardState.UPDATE -> "حدّث"
+                        else -> "افتح"
+                    },
+                )
+            }
+            if (state == CardState.UPDATE) {
+                TextButton(onClick = open, modifier = Modifier.fillMaxWidth()) { Text("افتح") }
+            }
         }
     }
 }
@@ -155,6 +199,16 @@ fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
     var feedback by rememberSaveable { mutableStateOf(false) }
     if (feedback) FeedbackDialog(accountEmail, onDismiss = { feedback = false })
     val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
+    val versions by produceState(Family.localVersions(context)) { Family.refreshVersions(context)?.let { value = it } }
+    var resumed by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) { resumed++; FamilyDownloads.resume(context) }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -169,7 +223,7 @@ fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
                     Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 12.sp, color = Color.Gray)
                     HorizontalDivider()
                     Text("تطبيقاتنا التانية", fontWeight = FontWeight.Bold)
-                    c.apps.filter { it.id != context.packageName }.forEach { AppCard(it) }
+                    c.apps.filter { it.id != context.packageName }.forEach { AppCard(it, versions[it.id], resumed) }
                 }
             }
         }

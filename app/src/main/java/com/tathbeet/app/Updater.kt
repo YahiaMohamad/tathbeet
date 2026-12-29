@@ -45,13 +45,20 @@ class Updater(private val context: Context) {
     suspend fun download(r: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "tathbeet-${r.build}.apk")
-        val c = URL(r.url).openConnection() as HttpURLConnection
+        fetch(r.url, r.size, out, onProgress)
+        out
+    }
+
+    /** تنزيل ملف APK في out. نفس الكود لتحديث التطبيق ولتنزيل تطبيقاتنا التانية. يتنادى على IO. */
+    fun fetch(url: String, size: Long, out: File, onProgress: (Float) -> Unit) {
+        out.parentFile?.mkdirs()
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 30_000
         c.setRequestProperty("User-Agent", "Tathbeet-Android")
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: r.size
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: size
             c.inputStream.use { input ->
                 out.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024)
@@ -73,7 +80,6 @@ class Updater(private val context: Context) {
             c.disconnect()
         }
         if (out.length() < 100_000) throw IOException("ملف غير صالح")
-        out
     }
 
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
