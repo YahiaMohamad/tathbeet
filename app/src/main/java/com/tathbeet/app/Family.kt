@@ -166,7 +166,7 @@ fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
                     Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(c.about)
                     Button(onClick = { feedback = true }, modifier = Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
-                    Text("بنعدّ أرقام استخدام من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 12.sp, color = Color.Gray)
+                    Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 12.sp, color = Color.Gray)
                     HorizontalDivider()
                     Text("تطبيقاتنا التانية", fontWeight = FontWeight.Bold)
                     c.apps.filter { it.id != context.packageName }.forEach { AppCard(it) }

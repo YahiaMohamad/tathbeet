@@ -10,6 +10,7 @@
         <package android:name="com.salahpath.app.adhan" />
         <package android:name="com.salahpath.app.azkar" />
         <package android:name="com.mashhood.app" />
+        <package android:name="com.mithqal.app"/>
     </queries>
 
     <application
@@ -50,5 +51,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- رقم الموبايل المشترك بين تطبيقاتنا؛ بيرد على تطبيقاتنا بس (FamilyId.kt) -->
+        <provider
+            android:name=".FamilyId"
+            android:authorities="${applicationId}.family"
+            android:exported="true"/>
     </application>
 </manifest>

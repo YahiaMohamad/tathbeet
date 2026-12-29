@@ -41,6 +41,7 @@ object Insider {
     private var leftAt = 0L
     private var idToken: String? = null
     private var tokenUntil = 0L
+    private val device get() = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}".take(100)
 
     fun init(c: Context) {
         if (::context.isInitialized) return
@@ -120,7 +121,7 @@ object Insider {
         val doc = JSONObject()
             .put("app", APP).put("version", BuildConfig.VERSION_CODE).put("type", type)
             .put("text", text.take(4000)).put("email", email.take(200)).put("image", image)
-            .put("device", "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}".take(100))
+            .put("device", device)
             .put("createdAt", System.currentTimeMillis())
         val dir = File(context.filesDir, "feedback").apply { mkdirs() }
         File(dir, UUID.randomUUID().toString() + ".json").writeText(doc.toString())
@@ -215,7 +216,11 @@ object Insider {
                 .put("seconds", day.optInt("seconds")).put("active", active)
                 .put("screens", day.getJSONObject("screens")).put("counts", counts)
                 .put("updatedAt", System.currentTimeMillis())
-            val (code, _) = request("PATCH", "$DOCS/usage/${APP}_${date}_$uid", fields(doc).toString(), token = token)
+                .put("did", FamilyId.get(context)).put("device", device)
+            fun write() = request("PATCH", "$DOCS/usage/${APP}_${date}_$uid", fields(doc).toString(), token = token).first
+            var code = write()
+            // قواعد قديمة لسه مابتقبلش نوع الموبايل ورقمه: الأرقام توصل من غيرهم
+            if (code == 403) { doc.remove("did"); doc.remove("device"); code = write() }
             if (code == 200) sent(key, day.optLong("stamp"))
         }
         // مانحتفظش بأيام قديمة أكتر من اللازم
