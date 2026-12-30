@@ -29,7 +29,7 @@
         "shots/miqat4.jpg",
         "shots/miqat5.jpg"
       ],
-      "apk": "https://github.com/YahiaMohamad/adhan/releases/latest",
+      "apk": "https://github.com/YahiaMohamad/adhan/releases/latest/download/miqat.apk",
       "visible": true
     },
     {
@@ -37,11 +37,11 @@
       "name": "مشهود",
       "tagline": "رفيق الإمام",
       "description": "خطّط هتصلي بإيه، وحدّد المقطع والوقفة من المصحف، واعرف هياخد قد إيه. ومعاه خطة التراويح والتهجد.",
-      "icon": "icons/mashhood.png",
+      "icon": "icons/mashhood2.png",
       "screenshots": [
-        "shots/mashhood1.jpg",
-        "shots/mashhood2.jpg",
-        "shots/mashhood3.jpg"
+        "shots/mashhood4.jpg",
+        "shots/mashhood5.jpg",
+        "shots/mashhood6.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/mashhood/releases/latest/download/mashhood.apk",
       "visible": true
@@ -54,10 +54,24 @@
       "icon": "icons/tumaanina.png",
       "screenshots": [
         "shots/tumaanina1.jpg",
-        "shots/tumaanina2.jpg",
+        "shots/tumaanina4.jpg",
         "shots/tumaanina3.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/azkar/releases/latest/download/tumaanina.apk",
+      "visible": true
+    },
+    {
+      "id": "com.mithqal.app",
+      "name": "مثقال",
+      "tagline": "فرصتك دلوقتي",
+      "description": "فرص أجر على حسب وقتك وحالك، وكل واحدة معاها حديثها ومصدره. من غير نت ومن غير إعلانات.",
+      "icon": "icons/mithqal.png",
+      "screenshots": [
+        "shots/mithqal1.jpg",
+        "shots/mithqal2.jpg",
+        "shots/mithqal3.jpg"
+      ],
+      "apk": "https://github.com/YahiaMohamad/mithqal/releases/latest/download/mithqal.apk",
       "visible": true
     }
   ]
