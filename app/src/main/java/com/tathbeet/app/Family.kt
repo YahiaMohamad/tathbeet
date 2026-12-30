@@ -213,7 +213,7 @@ internal fun AppsPage(modifier: Modifier = Modifier) {
     }
 }
 
-/** «عن الناشر»: التعريف وسطر الأرقام */
+/** «عن الناشر»: التعريف */
 @Composable
 internal fun AboutPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -223,6 +223,5 @@ internal fun AboutPage(modifier: Modifier = Modifier) {
             Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text(c.about)
         }
-        Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

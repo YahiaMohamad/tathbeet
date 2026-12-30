@@ -1,7 +1,7 @@
 {
   "publisher": {
-    "name": "يحيى محمد",
-    "about": "بنعمل تطبيقات بسيطة بتساعد المصلّي والحافظ والإمام."
+    "name": "العبد الفقير إلى الله يحيى محمد",
+    "about": "بقدّم تطبيقات بسيطة لأي حد عايز يتقدّم في دينه.\n﴿لِمَن شَاءَ مِنكُمْ أَن يَتَقَدَّمَ أَوْ يَتَأَخَّرَ﴾"
   },
   "apps": [
     {
@@ -9,11 +9,11 @@
       "name": "تثبيت",
       "tagline": "حتى لا يتفلَّت",
       "description": "سجّل أخطاء الحفظ على كلمات مصحف المدينة وراجعها، مع شيخك أو لوحدك.",
-      "icon": "icons/tathbeet.png",
+      "icon": "icons/tathbeet2.png",
       "screenshots": [
-        "shots/tathbeet1.jpg",
-        "shots/tathbeet2.jpg",
-        "shots/tathbeet3.jpg"
+        "shots/tathbeet4.jpg",
+        "shots/tathbeet5.jpg",
+        "shots/tathbeet6.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/tathbeet/releases/latest/download/tathbeet.apk",
       "visible": true
@@ -25,9 +25,9 @@
       "description": "أذان الصلوات الخمس بتوقيت القاهرة، وبعد ما تنزّل صوت المؤذن مرة بيشتغل من غير نت. ومعاه ويدجت فيه الصلاة الجاية.",
       "icon": "icons/miqat.png",
       "screenshots": [
-        "shots/miqat3.jpg",
-        "shots/miqat4.jpg",
-        "shots/miqat5.jpg"
+        "shots/miqat6.jpg",
+        "shots/miqat7.jpg",
+        "shots/miqat8.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/adhan/releases/latest/download/miqat.apk",
       "visible": true
@@ -39,9 +39,9 @@
       "description": "خطّط هتصلي بإيه، وحدّد المقطع والوقفة من المصحف، واعرف هياخد قد إيه. ومعاه خطة التراويح والتهجد.",
       "icon": "icons/mashhood2.png",
       "screenshots": [
-        "shots/mashhood4.jpg",
-        "shots/mashhood5.jpg",
-        "shots/mashhood6.jpg"
+        "shots/mashhood7.jpg",
+        "shots/mashhood8.jpg",
+        "shots/mashhood9.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/mashhood/releases/latest/download/mashhood.apk",
       "visible": true
@@ -53,9 +53,9 @@
       "description": "أذكار الصباح والمساء والأدعية من غير نت، وبيفتكر وصلت لفين، ولو حبيت يفكّرك.",
       "icon": "icons/tumaanina.png",
       "screenshots": [
-        "shots/tumaanina1.jpg",
-        "shots/tumaanina4.jpg",
-        "shots/tumaanina3.jpg"
+        "shots/tumaanina5.jpg",
+        "shots/tumaanina6.jpg",
+        "shots/tumaanina7.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/azkar/releases/latest/download/tumaanina.apk",
       "visible": true
@@ -67,9 +67,9 @@
       "description": "فرص أجر على حسب وقتك وحالك، وكل واحدة معاها حديثها ومصدره. من غير نت ومن غير إعلانات.",
       "icon": "icons/mithqal.png",
       "screenshots": [
-        "shots/mithqal1.jpg",
-        "shots/mithqal2.jpg",
-        "shots/mithqal3.jpg"
+        "shots/mithqal4.jpg",
+        "shots/mithqal5.jpg",
+        "shots/mithqal6.jpg"
       ],
       "apk": "https://github.com/YahiaMohamad/mithqal/releases/latest/download/mithqal.apk",
       "visible": true
