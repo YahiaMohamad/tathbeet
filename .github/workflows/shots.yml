@@ -1,8 +1,6 @@
 # لقطات الشاشة من الاختبارات (من غير توقيع ولا نشر)
 name: Screenshots
 on:
-  push:
-    branches: [family-ui]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,22 +9,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { ref: main, path: before }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - run: sh tools/shots-data.sh "$RUNNER_TEMP/mushaf"
       - run: TATHBEET_DATA="$RUNNER_TEMP/mushaf" gradle testDebugUnitTest --no-daemon
-      - name: Before (main)
-        continue-on-error: true
-        run: |
-          cp tools/BeforeShot.kt before/app/src/test/java/com/tathbeet/app/
-          cp app/build.gradle.kts before/app/build.gradle.kts
-          mkdir -p before/app/src/main/res/font && cp app/src/main/res/font/* before/app/src/main/res/font/
-          cd before && TATHBEET_DATA="$RUNNER_TEMP/mushaf" gradle testDebugUnitTest --tests '*BeforeShot' --no-daemon
-          cp app/build/shots/*.png ../app/build/shots/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
