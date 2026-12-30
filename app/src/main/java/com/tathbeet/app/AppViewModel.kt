@@ -46,6 +46,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var chapters by mutableStateOf<List<Chapter>>(emptyList()); private set
     var hafsFamily by mutableStateOf<FontFamily?>(null); private set
     var message by mutableStateOf<String?>(null)
+    /** عدد الصفحات اللي على الموبايل فعلًا (بيتحسب من الملفات) */
+    var downloadedPages by mutableIntStateOf(0); private set
+    var downloading by mutableStateOf(false); private set
+    private var downloadJob: Job? = null
+
     /** المظهر: 0 = زي الموبايل، 1 = فاتح، 2 = غامق */
     var themeMode by mutableIntStateOf(prefs.getInt("themeMode", 0)); private set
     fun chooseTheme(v: Int) { themeMode = v; prefs.edit().putInt("themeMode", v).apply() }
@@ -674,11 +679,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- التنزيل والتصدير ----------
-    /** عدد الصفحات اللي على الموبايل فعلًا (بيتحسب من الملفات) */
-    var downloadedPages by mutableIntStateOf(0); private set
-    var downloading by mutableStateOf(false); private set
-    private var downloadJob: Job? = null
-
     fun countDownloaded() {
         if (downloading) return
         viewModelScope.launch {
