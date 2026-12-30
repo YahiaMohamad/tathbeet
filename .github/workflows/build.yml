@@ -33,7 +33,7 @@ jobs:
               exit 1
             fi
           fi
-      - run: gradle testReleaseUnitTest --no-daemon
+      - run: gradle testDebugUnitTest --no-daemon
       - run: gradle assembleRelease --no-daemon
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -48,7 +48,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: تثبيت الحفظ — الإصدار ${{ github.run_number }}
+          name: تثبيت — الإصدار ${{ github.run_number }}
           body: نزّل الملف tathbeet.apk ثم ثبّته.
           files: tathbeet.apk
           make_latest: true

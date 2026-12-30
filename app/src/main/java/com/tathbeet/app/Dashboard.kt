@@ -8,8 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,16 +17,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val DashBg = Color(0xFFFFFBF0)
-private val DashAccent = Color(0xFF1B5E20)
-private val Good = Color(0xFF2E7D32)
+private val DashAccent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val Good = Color(0xFF43A047)
 
 /** معدل عشري بالأرقام العربية بخانة واحدة بعد الفاصلة */
 private fun Double.ar1(): String {
@@ -44,7 +39,7 @@ private data class SurahStat(val surah: Int, val active: Int, val resolved: Int,
 }
 
 @Composable
-fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
+internal fun DashboardTab(vm: AppViewModel, state: ProfileState, modifier: Modifier = Modifier) {
     val all by vm.allMistakes.collectAsState()
     val sessions by vm.sessions.collectAsState()
     val chapters = vm.chapters
@@ -63,19 +58,8 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
     }
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = DashBg) {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("لوحة المتابعة", fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                            Text(title, color = Color.Gray)
-                        }
-                        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "إغلاق") }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
+    LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                if (state.hasChoice()) item { ProfileSwitch(vm, state, Modifier.padding(bottom = 8.dp)) }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard("أخطاء قائمة", active.toArabicDigits(), Modifier.weight(1f))
@@ -110,53 +94,51 @@ fun DashboardDialog(vm: AppViewModel, title: String, onDismiss: () -> Unit) {
                                 Text("${(a + r).toArabicDigits()}", Modifier.width(36.dp), fontSize = 12.sp)
                             }
                         }
-                        Text("اللون الفاتح: اللي اتصحّح منها", fontSize = 11.sp, color = Color.Gray)
+                        Text("اللون الفاتح: اللي اتصحّح منها", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
                 item { Section("الجلسات") }
-                if (sorted.isEmpty()) item { Text("لسه مفيش جلسات", color = Color.Gray) }
+                if (sorted.isEmpty()) item { Text("لسه مفيش جلسات", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(sorted, key = { it.id }) { s ->
                     val pagesText = if (s.pages.isEmpty()) "" else {
                         val a = s.pages.min(); val b = s.pages.max()
                         if (a == b) "صفحة ${a.toArabicDigits()}" else "الصفحات ${a.toArabicDigits()}–${b.toArabicDigits()}"
                     }
                     val rate = s.added.toDouble() / s.pages.size.coerceAtLeast(1)
-                    Surface(shape = RoundedCornerShape(10.dp), color = Color.White, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.padding(12.dp)) {
                             Row {
                                 Text(fmt.format(Date(s.start)), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text("${s.minutes.toArabicDigits()} دقيقة", color = Color.Gray)
+                                Text("${s.minutes.toArabicDigits()} دقيقة", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(pagesText, fontSize = 13.sp)
                             Text(
                                 "الأخطاء: ${s.added.toArabicDigits()} • المصحَّح: ${s.resolved.toArabicDigits()} • المعدل: ${rate.ar1()} خطأ لكل صفحة",
-                                fontSize = 13.sp, color = Color.DarkGray,
+                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
 
                 item { Section("السور (الأكتر أخطاء في الصفحة الأول)") }
-                if (surahStats.isEmpty()) item { Text("لسه مفيش أخطاء", color = Color.Gray) }
+                if (surahStats.isEmpty()) item { Text("لسه مفيش أخطاء", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(surahStats, key = { "s${it.surah}" }) { st ->
                     val max = surahStats.first().perPage.coerceAtLeast(0.01)
                     Column(Modifier.padding(vertical = 5.dp)) {
                         Row {
                             Text("سورة ${vm.chapterName(st.surah)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("${st.perPage.ar1()} خطأ لكل صفحة", fontSize = 12.sp, color = Color.Gray)
+                            Text("${st.perPage.ar1()} خطأ لكل صفحة", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFFEDE7D3))) {
+                        Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth((st.perPage / max).toFloat()).background(DashAccent.copy(alpha = 0.7f)))
                         }
                         Text(
                             "قائمة: ${st.active.toArabicDigits()} • اتصحّحت: ${st.resolved.toArabicDigits()}",
-                            fontSize = 12.sp, color = Color.Gray,
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
-        }
     }
 }
 
@@ -167,10 +149,10 @@ private fun Section(title: String) {
 
 @Composable
 private fun StatCard(label: String, value: String, modifier: Modifier, color: Color = DashAccent) {
-    Surface(modifier, shape = RoundedCornerShape(12.dp), color = Color.White) {
+    Surface(modifier, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = color, maxLines = 1)
-            Text(label, fontSize = 11.sp, color = Color.Gray, maxLines = 1)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

@@ -3,6 +3,7 @@ package com.tathbeet.app
 import android.util.Log
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -15,6 +16,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,7 +46,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var chapters by mutableStateOf<List<Chapter>>(emptyList()); private set
     var hafsFamily by mutableStateOf<FontFamily?>(null); private set
     var message by mutableStateOf<String?>(null)
-    var downloadProgress by mutableStateOf<Int?>(null); private set
+    /** المظهر: 0 = زي الموبايل، 1 = فاتح، 2 = غامق */
+    var themeMode by mutableIntStateOf(prefs.getInt("themeMode", 0)); private set
+    fun chooseTheme(v: Int) { themeMode = v; prefs.edit().putInt("themeMode", v).apply() }
+    /** صورة الشاشة اللي كان فيها المستخدم لما فتح الرأي (في الذاكرة بس) */
+    var feedbackShot: Bitmap? = null
+    /** سحب لتحت في «الأخطاء» */
+    var pulling by mutableStateOf(false); private set
+    fun pullRefresh() {
+        viewModelScope.launch {
+            pulling = true
+            if (profiles.value.current != SELF) refreshStudentSelf(force = true) else refreshTeachers(force = true)
+            delay(1200)
+            pulling = false
+        }
+    }
+    /** سؤال قبل الخروج من الحساب لو فيه حاجة لسه ماوصلتش */
+    var unsentOnSignOut by mutableStateOf(false)
     var currentPage by mutableIntStateOf(prefs.getInt("page", 1)); private set
     /** لون الورق: 0 = أبيض، 1 = أصفر ورقي (الافتراضي)، 2 = كريمي فاتح */
     // ---------- التحديث من داخل التطبيق ----------
@@ -70,7 +89,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     prefs.edit().putInt("updateShownFor", r.build).apply()
                     Insider.count("update_shown")
                 }
-                if (manual && r == null) message = "أنت على آخر إصدار"
+                if (manual && r == null) message = "انت على آخر إصدار"
             } catch (e: Exception) {
                 if (manual) message = "معرفناش نشوف فيه تحديث ولا لأ، اتأكد من النت"
             } finally { checkingUpdate = false }
@@ -101,7 +120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!updater.canInstall()) {
             // يلزم السماح للتطبيق بالتثبيت مرة واحدة، ثم نكمل عند العودة إليه
             pendingApk = apk
-            message = "اسمح لتثبيت الحفظ يثبّت التطبيقات، وارجع تاني عشان التحديث يكمل"
+            message = "اسمح لـ«تثبيت» يثبّت التطبيقات، وارجع تاني عشان التحديث يكمل"
             getApplication<Application>().startActivity(updater.unknownSourcesIntent())
         } else {
             pendingApk = null
@@ -183,6 +202,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { storeFor(SELF).items.collect { cloud.onLocalChanged() } }
         loadMeta()
+        countDownloaded()
         // الشيخ لا يحتفظ إلا بطلاب قبِلهم (يُسقَط ما بقي من إصدارات سابقة)
         profiles.update { st ->
             val keep = st.students.filter { it.status == "accepted" && it.linkId.isNotEmpty() }
@@ -246,6 +266,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         resumePendingInstall()
         checkUpdate(manual = false)
         refreshStudentSelf()
+        countDownloaded()
     }
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
@@ -291,7 +312,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun studentSelfOp(ms: List<Mistake>, resolve: Boolean) {
         val id = profiles.value.current
         val st = profiles.value.students.firstOrNull { it.id == id && it.status == "accepted" } ?: return
-        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول"; return }
+        if (!sync.signedIn) { message = "ادخل بحساب جوجل الأول"; return }
         val ids = ms.map { it.id }.toSet()
         val at = if (resolve) System.currentTimeMillis() else 0L
         sync.sendSelfOps(st.linkId, ids.map { "$it|$at" }) { message = "الدعوة موصلتش للطالب، اتأكد من النت" }
@@ -455,7 +476,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (err != null) { Insider.count("signin_failed"); signInError = err; message = err; return@launch }
             Insider.user(sync.email)
             Insider.count("signin_ok")
-            message = "سجّلت دخول: ${sync.email}"
+            message = "دخلت بحساب ${sync.email}"
             startCloud()
             flushPending()
             refreshTeachers(force = true)
@@ -463,15 +484,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun signOut(activity: android.content.Context) {
+    fun signOut(activity: android.content.Context, anyway: Boolean = false) {
+        unsentOnSignOut = false
         viewModelScope.launch {
             endSession(); flushPending()
+            if (!anyway && !sync.allSent()) { unsentOnSignOut = true; startSession(); return@launch }
             cloud.stop()
             sync.signOut(activity)
             accountEmail = ""
             Insider.user("")
             requests = emptyList()
-            message = "سجّلت خروج"
+            message = "خرجت من الحساب"
         }
     }
 
@@ -535,12 +558,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun sendNow() {
-        if (!sync.ready) { message = "المزامنة لسه مش شغالة في الإصدار ده"; return }
-        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول من «الحسابات والربط»"; return }
+        if (!sync.ready) { message = "الإرسال مش متاح في النسخة دي"; return }
+        if (!sync.signedIn) { message = "ادخل بحساب جوجل الأول"; return }
         endSession()
         val n = flushPending()
         startSession()
-        message = if (n > 0) "اتبعت، وهيوصل للطالب أول ما يكون فيه نت" else "مفيش تعديلات جديدة تتبعت"
+        message = if (n > 0) "اتبعت للطالب" else "مفيش تعديلات جديدة تتبعت"
     }
 
     private fun applyRemote(linkId: String, r: Sync.Remote) {
@@ -613,7 +636,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!Regex("^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$").matches(e)) {
             message = "اكتب إيميل جوجل صح للشيخ"; return false
         }
-        if (!sync.signedIn) { message = "سجّل دخول بحساب جوجل الأول"; return false }
+        if (!sync.signedIn) { message = "ادخل بحساب جوجل الأول"; return false }
         if (e == sync.email) { message = "ده إيميلك انت، اكتب إيميل الشيخ"; return false }
         if (profiles.value.teachers.any { it.teacherEmail == e }) { message = "انت بعت طلب للشيخ ده قبل كده"; return false }
         val id = sync.requestTeacher(myLabel(), e) { err ->
@@ -651,23 +674,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- التنزيل والتصدير ----------
-    fun downloadAll() {
-        if (downloadProgress != null) return
+    /** عدد الصفحات اللي على الموبايل فعلًا (بيتحسب من الملفات) */
+    var downloadedPages by mutableIntStateOf(0); private set
+    var downloading by mutableStateOf(false); private set
+    private var downloadJob: Job? = null
+
+    fun countDownloaded() {
+        if (downloading) return
         viewModelScope.launch {
-            downloadProgress = 0
-            var failed = 0
-            var done = 0
-            (1..QuranRepository.PAGE_COUNT).chunked(6).forEach { chunk ->
-                val results = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess && repo.pageTypeface(p) != null } }.awaitAll()
-                failed += results.count { !it }
-                done += chunk.size
-                downloadProgress = done
-            }
-            downloadProgress = null
-            message = if (failed == 0) "المصحف نزل كامل، وتقدر تستخدمه من غير نت"
-            else "فيه $failed صفحة منزلتش، جرّب تاني"
+            downloadedPages = withContext(Dispatchers.IO) { QuranRepository.PAGE_COUNT - repo.missingPages().size }
         }
     }
+
+    /** ينزّل الناقص بس */
+    fun downloadMushaf() {
+        if (downloading) return
+        downloading = true
+        downloadJob = viewModelScope.launch {
+            try {
+                val missing = withContext(Dispatchers.IO) { repo.missingPages() }
+                downloadedPages = QuranRepository.PAGE_COUNT - missing.size
+                var failed = 0
+                for (chunk in missing.chunked(6)) {
+                    val ok = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess && repo.pageTypeface(p) != null } }.awaitAll().count { it }
+                    downloadedPages += ok
+                    failed += chunk.size - ok
+                    // من غير نت كل المجموعة بتفشل، فنقف بدل ما نلف على الباقي
+                    if (ok == 0) break
+                }
+                if (failed > 0) message = "محتاج نت عشان ينزل. جرّب لما يكون فيه."
+            } finally {
+                downloading = false
+                countDownloaded()
+            }
+        }
+    }
+
+    fun stopDownload() { downloadJob?.cancel() }
 
     fun exportIntent(): Intent? {
         val store = storeFor(currentKey())

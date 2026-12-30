@@ -49,6 +49,9 @@ class QuranRepository(context: Context) {
         }
     }
 
+    /** الصفحات الموجودة كاملة على الموبايل */
+    fun missingPages(): List<Int> = (1..PAGE_COUNT).filterNot { pageOnDisk(root, it) }
+
     /** الصفحة إن كانت محمَّلة في الذاكرة */
     fun cachedPage(p: Int): PageData? = pages[p]
 

@@ -6,7 +6,7 @@
   "apps": [
     {
       "id": "com.tathbeet.app",
-      "name": "تثبيت الحفظ",
+      "name": "تثبيت",
       "tagline": "حتى لا يتفلَّت",
       "description": "سجّل أخطاء الحفظ على كلمات مصحف المدينة وراجعها، مع شيخك أو لوحدك.",
       "icon": "icons/tathbeet.png",

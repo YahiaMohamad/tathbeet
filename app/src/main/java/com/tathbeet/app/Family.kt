@@ -12,11 +12,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -27,8 +25,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -149,7 +145,7 @@ private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(app.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(app.tagline, fontSize = 13.sp, color = Color.Gray)
+                    Text(app.tagline, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -192,12 +188,10 @@ private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
     }
 }
 
-/** «عن الناشر» ومعها بقية تطبيقاتنا */
+/** «تطبيقاتنا»: الكروت على طول، وبعدها التعريف */
 @Composable
-fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
+internal fun AppsPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var feedback by rememberSaveable { mutableStateOf(false) }
-    if (feedback) FeedbackDialog(accountEmail, onDismiss = { feedback = false })
     val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
     val versions by produceState(Family.localVersions(context)) { Family.refreshVersions(context)?.let { value = it } }
     var resumed by remember { mutableIntStateOf(0) }
@@ -209,23 +203,26 @@ fun PublisherDialog(accountEmail: String, onDismiss: () -> Unit) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("عن الناشر", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onDismiss) { Text("إغلاق") }
-                }
-                catalog?.let { c ->
-                    Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text(c.about)
-                    Button(onClick = { feedback = true }, modifier = Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
-                    Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 12.sp, color = Color.Gray)
-                    HorizontalDivider()
-                    Text("تطبيقاتنا التانية", fontWeight = FontWeight.Bold)
-                    c.apps.filter { it.id != context.packageName }.forEach { AppCard(it, versions[it.id], resumed) }
-                }
-            }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        catalog?.let { c -> c.apps.filter { it.id != context.packageName }.forEach { AppCard(it, versions[it.id], resumed) } }
+        catalog?.let { c ->
+            HorizontalDivider()
+            Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(c.about)
         }
+    }
+}
+
+/** «عن الناشر»: التعريف وسطر الأرقام */
+@Composable
+internal fun AboutPage(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        catalog?.let { c ->
+            Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(c.about)
+        }
+        Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

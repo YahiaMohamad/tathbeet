@@ -67,349 +67,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private var PaperColor by mutableStateOf(Color(0xFFFFFBF0))
-private val Paper: Color get() = PaperColor
-private val SelectColor = Color(0xFF00897B)
+internal var PaperColor by mutableStateOf(Color(0xFFFFFBF0))
+internal val Paper: Color get() = PaperColor
+internal val SelectColor = Color(0xFF00897B)
+/** الحبر والأخضر فوق ورق المصحف: ثابتين حتى في الوضع الغامق */
+internal val Ink = Color(0xFF1A1A1A)
+internal val PaperGreen = Color(0xFF1B6B55)
 
 /** الكلمات المحدَّدة أثناء السحب: المفتاح ← ترتيبها (١، ٢، ٣…) */
-private val LocalSelected = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
+internal val LocalSelected = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
 /** مواضع الكلمات الظاهرة على الشاشة، لمعرفة الكلمة التي تحت الإصبع أثناء السحب */
-private class WordRegistry {
+internal class WordRegistry {
     class Entry(val word: Word, val page: Int, val rect: Rect)
     val entries = HashMap<String, Entry>()
     fun hit(p: Offset): Entry? = entries.values.firstOrNull { !it.rect.isEmpty && it.rect.contains(p) }
 }
-private val LocalRegistry = staticCompositionLocalOf { WordRegistry() }
-private val Ink = Color(0xFF1A1A1A)
-private val Accent = Color(0xFF1B5E20)
+internal val LocalRegistry = staticCompositionLocalOf { WordRegistry() }
 private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
 
 @Composable
-fun AppRoot(vm: AppViewModel) {
-    SideEffect { PaperColor = when (vm.paperStyle) { 0 -> Color.White; 2 -> Color(0xFFFFFBF0); else -> Color(0xFFF8EBC8) } }
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        MaterialTheme(colorScheme = lightColorScheme(primary = Accent, surface = Paper, background = Paper)) {
-            MainScreen(vm)
-        }
-    }
-}
-
-@Composable
-fun MainScreen(vm: AppViewModel) {
-    val mistakes by vm.visible.collectAsState()
-    val profileState by vm.profiles.state.collectAsState()
-    var showProfiles by remember { mutableStateOf(false) }
-    var showDashboard by remember { mutableStateOf(false) }
-    var showAddTeacher by remember { mutableStateOf(false) }
-    val byKey = remember(mistakes) { mistakes.groupBy { it.wordKey } }
-    var addTarget by remember { mutableStateOf<List<Pair<Word, Int>>?>(null) }
-    // التحديد بالسحب مثل واتساب: ضغطة مطوّلة على كلمة ثم سحب الإصبع على ما بعدها
-    var dragSel by remember { mutableStateOf<List<Pair<Word, Int>>>(emptyList()) }
-    val selectedKeys = remember(dragSel) { dragSel.mapIndexed { i, (w, _) -> w.key to i + 1 }.toMap() }
-    val registry = remember { WordRegistry() }
-    val haptic = LocalHapticFeedback.current
-    var detailTarget by remember { mutableStateOf<Pair<Word, Int>?>(null) }
-    var showIndex by remember { mutableStateOf(false) }
-    var showList by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showPublisher by rememberSaveable { mutableStateOf(false) }
-    var replayIntro by rememberSaveable { mutableStateOf(false) }
-    var skipLogin by rememberSaveable { mutableStateOf(false) }
-    val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
-    val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
-    // عرض التحديث بعد الشرح وتسجيل الدخول واختيار الدور، حتى لا تتراكم النوافذ
-    val startupDone = !showIntro && !needLogin && profileState.roleChosen
-    // وقت كل شاشة
-    val screenName = when {
-        showIntro -> "onboarding"
-        needLogin -> "signin"
-        showPublisher -> "publisher"
-        showSettings -> "settings"
-        showDashboard -> "dashboard"
-        showList -> "list"
-        showIndex -> "index"
-        showProfiles -> "accounts"
-        else -> "main"
-    }
-    LaunchedEffect(screenName) { Insider.screen(screenName) }
-    var confirmClear by remember { mutableStateOf(false) }
-    var jumpTo by remember { mutableStateOf<Int?>(null) }
-    val snackbar = remember { SnackbarHostState() }
-    val ctx = LocalContext.current
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importFrom(uri)
-    }
-
-    LaunchedEffect(vm.message) {
-        val m = vm.message ?: return@LaunchedEffect
-        vm.message = null
-        snackbar.showSnackbar(m)
-    }
-
-    val page = vm.currentPage
-    val chapterName = vm.chapterForPage(page)?.name
-
-    Scaffold(
-        containerColor = Paper,
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Paper),
-                title = {
-                    // الضغط على العنوان يفتح الحسابات (مصحفي / الطلاب / المشايخ)
-                    Column(Modifier.clickable { showProfiles = true }) {
-                        Text(if (chapterName != null) "سورة $chapterName" else "تثبيت الحفظ", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text(
-                            "${vm.profileLabel(profileState)} ▾ • صفحة ${page.toArabicDigits()}",
-                            fontSize = 12.sp,
-                            color = if (profileState.currentStudent != null) SelectColor else Color.Gray,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { showIndex = true }) { Icon(Icons.Default.Menu, "الفهرس") }
-                },
-                actions = {
-                    IconButton(onClick = { vm.exportIntent()?.let { ctx.startActivity(it) } }) {
-                        Icon(Icons.Default.Share, "تصدير الأخطاء")
-                    }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "المزيد") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("لوحة المتابعة") },
-                                onClick = { menuOpen = false; showDashboard = true })
-                            DropdownMenuItem(text = { Text("قائمة الأخطاء (${mistakes.size.toArabicDigits()})") },
-                                onClick = { menuOpen = false; showList = true })
-                            if (profileState.current != SELF) DropdownMenuItem(text = { Text("حدّث أخطاء الطالب") },
-                                onClick = { menuOpen = false; vm.refreshStudentSelf(force = true) })
-                            DropdownMenuItem(text = { Text("الحسابات والربط") },
-                                onClick = { menuOpen = false; showProfiles = true })
-                            DropdownMenuItem(text = { Text("استيراد ملف أخطاء") },
-                                onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
-                            DropdownMenuItem(text = { Text("نزّل المصحف كامل عشان يشتغل من غير نت") },
-                                onClick = { menuOpen = false; vm.downloadAll() })
-                            DropdownMenuItem(text = { Text("الإعدادات") },
-                                onClick = { menuOpen = false; showSettings = true })
-                            DropdownMenuItem(text = { Text("عن الناشر وتطبيقاتنا") }, onClick = { menuOpen = false; showPublisher = true })
-                            DropdownMenuItem(text = { Text("حذف جميع الأخطاء", color = Color(0xFFC62828)) },
-                                onClick = { menuOpen = false; confirmClear = true })
-                        }
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            Column {
-                profileState.currentStudent?.let { st -> SendBar(st, vm.sync.ready, vm.accountEmail.isNotEmpty(), onSend = { vm.sendNow() }, onSignIn = { vm.signIn(ctx) }) }
-                BottomStrip(vm.downloadProgress)
-            }
-        },
-    ) { pad ->
-        BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-            // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
-            val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
-            var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            CompositionLocalProvider(LocalSelected provides selectedKeys, LocalRegistry provides registry) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .onGloballyPositioned { rootCoords = it }
-                        .pointerInput(Unit) {
-                            fun hitAt(local: Offset) = rootCoords?.let { registry.hit(it.localToRoot(local)) }
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                // ننتظر الضغطة المطوّلة؛ إن تحرّك الإصبع أو رُفع قبلها فهي ليست لنا (تقليب أو ضغطة عادية)
-                                val notLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                    while (true) {
-                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
-                                        if (!c.pressed) return@withTimeoutOrNull true
-                                        if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull true
-                                    }
-                                    @Suppress("UNREACHABLE_CODE") true
-                                }
-                                if (notLong != null) return@awaitEachGesture
-                                val anchor = hitAt(down.position)?.takeIf { !it.word.isEnd } ?: return@awaitEachGesture
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val start = anchor.word to anchor.page
-                                dragSel = listOf(start)
-                                var last = anchor.word.key
-                                while (true) {
-                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    c.consume() // حتى لا تتقلب الصفحة ولا تُحسب ضغطة عادية
-                                    if (!c.pressed) break
-                                    val h = hitAt(c.position) ?: continue
-                                    if (h.word.key != last) {
-                                        last = h.word.key
-                                        val range = vm.wordsBetween(start, h.word to h.page)
-                                        if (range.size != dragSel.size) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        // الترتيب يبدأ من الكلمة التي بدأ منها السحب
-                                        dragSel = if (wordOrder.compare(h.word, anchor.word) >= 0) range else range.reversed()
-                                    }
-                                }
-                                if (dragSel.isNotEmpty()) addTarget = dragSel
-                                dragSel = emptyList()
-                            }
-                        },
-                ) {
-                    MushafPager(
-                        vm = vm, twoPage = twoPage, byKey = byKey,
-                        jumpTo = jumpTo, onJumpDone = { jumpTo = null },
-                        onTap = { w, p -> if (byKey.containsKey(w.key)) detailTarget = w to p },
-                    )
-                }
-            }
-        }
-    }
-
-    addTarget?.let { targets ->
-        AddMistakeSheet(
-            targets, vm,
-            onDismiss = { addTarget = null },
-            onSave = { t, note -> vm.addMistakes(targets, t, note); addTarget = null },
-        )
-    }
-    detailTarget?.let { (w, p) ->
-        val list = byKey[w.key].orEmpty()
-        LaunchedEffect(list.isEmpty()) { if (list.isEmpty()) detailTarget = null }
-        if (list.isNotEmpty()) DetailSheet(
-            w, list, vm,
-            onDismiss = { detailTarget = null },
-            onDelete = { vm.deleteMistake(it) },
-            onDeleteGroup = { m -> vm.deleteGroup(m) },
-            onResolve = { vm.resolveMistake(it) },
-            onResolveGroup = { m -> vm.resolveGroup(m) },
-            groupMembers = { g -> mistakes.filter { it.group == g } },
-            onAddAnother = { detailTarget = null; addTarget = listOf(w to p) },
-        )
-    }
-    if (showIndex) IndexSheet(vm, onDismiss = { showIndex = false }, onGo = { showIndex = false; jumpTo = it })
-    if (showList) MistakesListSheet(mistakes, vm, onDismiss = { showList = false }, onGo = { showList = false; jumpTo = it })
-    if (confirmClear) AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        title = { Text("حذف جميع أخطاء «${vm.profileLabel(profileState)}»؟") },
-        text = { Text((if (vm.selfSynced) "هتتمسح من حسابك ومن أجهزتك التانية كمان. " else "") + "مش هترجع غير من ملف انت مصدّره قبل كده.") },
-        confirmButton = { TextButton(onClick = { vm.clearCurrent(); confirmClear = false }) { Text("حذف") } },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
-    )
-
-    vm.accountQuestion?.let { q ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("أخطاء من حساب آخر") },
-            text = {
-                Text(
-                    "على الموبايل ده أخطاء (${q.count.toArabicDigits()}) بتاعة الحساب ${q.oldEmail}.\n" +
-                        "تضيفها للحساب ${q.newEmail}؟ لو قلت «لا» هتفضل محفوظة لصاحبها، وتظهر لما يدخل تاني.",
-                )
-            },
-            confirmButton = { TextButton(onClick = { vm.answerAccountQuestion(true) }) { Text("أضِفها") } },
-            dismissButton = { TextButton(onClick = { vm.answerAccountQuestion(false) }) { Text("لا") } },
-        )
-    }
-
-    vm.update?.takeIf { startupDone }?.let { r ->
-        AlertDialog(
-            onDismissRequest = { vm.dismissUpdate() },
-            title = { Text("تحديث جديد") },
-            text = {
-                Text(
-                    "فيه إصدار أحدث (رقم ${r.build.toArabicDigits()})" +
-                        if (r.size > 0) "، حجمه حوالي ${(r.size / 1_048_576).coerceAtLeast(1).toInt().toArabicDigits()} ميجا." else ".",
-                )
-            },
-            confirmButton = { TextButton(onClick = { vm.startUpdate() }) { Text("حدّث دلوقتي") } },
-            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("بعدين") } },
-        )
-    }
-    vm.updateProgress?.let { p ->
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("التحديث بينزل") },
-            text = {
-                Column {
-                    LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    Text("${(p * 100).toInt().toArabicDigits()}٪", color = Color.Gray)
-                }
-            },
-            confirmButton = {},
-        )
-    }
-    if (showSettings) AlertDialog(
-        onDismissRequest = { showSettings = false },
-        title = { Text("الإعدادات") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("لون الورق", fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = vm.paperStyle == 1, onClick = { vm.choosePaper(1) }, label = { Text("أصفر ورقي") })
-                    FilterChip(selected = vm.paperStyle == 2, onClick = { vm.choosePaper(2) }, label = { Text("كريمي") })
-                    FilterChip(selected = vm.paperStyle == 0, onClick = { vm.choosePaper(0) }, label = { Text("أبيض") })
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("التحديث", fontWeight = FontWeight.Bold)
-                Text("الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE.toArabicDigits()})", fontSize = 12.sp, color = Color.Gray)
-                OutlinedButton(onClick = { vm.checkUpdate(manual = true) }, enabled = !vm.checkingUpdate) {
-                    Text(if (vm.checkingUpdate) "بنشوف…" else "شوف لو فيه تحديث")
-                }
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = { showSettings = false; replayIntro = true }) { Text("اشرح لي التطبيق تاني") }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("هيئة الكتاب", fontWeight = FontWeight.Bold)
-                        Text("كعب الصفحة وحوافها وانت عارض صفحة واحدة، عشان تعرف هي يمين ولا شمال.", fontSize = 12.sp, color = Color.Gray)
-                    }
-                    Switch(checked = vm.bookEdges, onCheckedChange = { vm.chooseBookEdges(it) })
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { showSettings = false }) { Text("تم") } },
-    )
-    if (showPublisher) PublisherDialog(vm.accountEmail, onDismiss = { showPublisher = false })
-    if (showDashboard) DashboardDialog(vm, vm.profileLabel(profileState), onDismiss = { showDashboard = false })
-    if (showProfiles) ProfilesSheet(
-        vm, profileState,
-        onDismiss = { showProfiles = false },
-        onAddTeacher = { showProfiles = false; showAddTeacher = true },
-        onSignIn = { vm.signIn(ctx) },
-        onSignOut = { vm.signOut(ctx) },
-    )
-    if (showAddTeacher) AddTeacherDialog(onDismiss = { showAddTeacher = false }) { email ->
-        if (vm.addTeacher(email)) showAddTeacher = false
-    }
-    // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
-    if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
-    // أول ما يراه المستخدم: تسجيل الدخول بجوجل (قبل اختيار الدور أو إضافة أي طالب)
-    if (needLogin) LoginGate(
-        busy = vm.signingIn, error = vm.signInError,
-        onSignIn = { vm.signIn(ctx) },
-        onSkip = { skipLogin = true; Insider.count("signin_skipped") },
-    )
-    if (!needLogin && !showIntro && !profileState.roleChosen) RoleDialog(
-        onChoose = { role ->
-            // «لاحقًا» (0): تظهر الخيارات كلها حتى يختار من «الحسابات والربط»
-            vm.chooseRole(student = role == 1 || role == 3 || role == 0, teacher = role == 2 || role == 3 || role == 0)
-            when (role) {
-                1, 2, 3 -> showProfiles = true
-            }
-        },
-    )
-    // طلب انضمام من طالب بانتظار قرار الشيخ
-    val request = vm.requests.firstOrNull()
-    if (request != null && profileState.roleChosen && profileState.teacher && !needLogin) AlertDialog(
-        onDismissRequest = {},
-        title = { Text("طلب انضمام من ${request.studentName.ifBlank { request.studentEmail }}") },
-        text = { Text("الطالب ${request.studentName} (${request.studentEmail}) عايز يحفظ عندك. لو قبلت هيتعمل له ملف عندك، وتوصله أخطاءه وتقدّمه. تقبل؟") },
-        confirmButton = { TextButton(onClick = { vm.answerRequest(request, true) }) { Text("قبول") } },
-        dismissButton = { TextButton(onClick = { vm.answerRequest(request, false) }) { Text("رفض") } },
-    )
-}
-
-@Composable
-private fun MushafPager(
+internal fun MushafPager(
     vm: AppViewModel,
     twoPage: Boolean,
     byKey: Map<String, List<Mistake>>,
@@ -477,6 +155,26 @@ private fun Modifier.bookEdge(page: Int): Modifier = drawBehind {
     drawLine(Color(0x33000000), Offset(ox2, 0f), Offset(ox2, size.height), 1.dp.toPx())
 }
 
+/** رقم الصفحة، ومعه ألوان أنواع الأخطاء الموجودة في الصفحة دي بس (من غير ما ياخد سطر زيادة) */
+@Composable
+private fun PageFooter(page: Int, byKey: Map<String, List<Mistake>>) {
+    val types = remember(page, byKey) {
+        val here = byKey.values.asSequence().flatten().filter { it.page == page }.map { it.type }.toSet()
+        MistakeType.entries.filter { it in here }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(page.toArabicDigits(), if (types.isEmpty()) Modifier.weight(1f) else Modifier.padding(end = 10.dp),
+            textAlign = TextAlign.Center, fontSize = 12.sp, color = Color(0xFF6B6B6B))
+        if (types.isNotEmpty()) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            types.forEach { t ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(t.color, 8); Spacer(Modifier.width(3.dp)); Text(t.label, fontSize = 11.sp, color = Ink, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 private sealed interface Slot {
     data class Header(val surah: Int) : Slot
     data object Basmala : Slot
@@ -527,7 +225,7 @@ private fun MushafPage(
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val r = result
             when {
-                r == null -> CircularProgressIndicator(color = Accent)
+                r == null -> CircularProgressIndicator(color = PaperGreen)
                 r.isFailure -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("الصفحة محمّلتش، اتأكد من النت", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
@@ -539,7 +237,7 @@ private fun MushafPage(
                 }
             }
         }
-        Text(page.toArabicDigits(), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontSize = 12.sp, color = Color.Gray)
+        PageFooter(page, byKey)
     }
 }
 
@@ -598,7 +296,7 @@ private fun PageContent(
                                 .border(BorderStroke(1.dp, Color(0xFFB59F5B)), RoundedCornerShape(6.dp))
                                 .background(Color(0xFFF3EBD2), RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center,
-                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = Accent), maxLines = 1) }
+                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = PaperGreen), maxLines = 1) }
 
                         Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
@@ -652,7 +350,7 @@ private fun WordText(
                     }
                 }
             }
-            .clickable { onTap(w, page) },
+            .then(if (mistakes != null) Modifier.clickable { onTap(w, page) } else Modifier),
     ) {
         Text(shown, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
         // رقم الكلمة في التحديد مثل واتساب
@@ -665,34 +363,12 @@ private fun WordText(
 }
 
 @Composable
-private fun Dot(color: Color, size: Int = 10) {
+internal fun Dot(color: Color, size: Int = 10) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(color))
 }
 
 @Composable
-private fun BottomStrip(progress: Int?) {
-    Surface(color = Paper, shadowElevation = 3.dp) {
-        Column(Modifier.navigationBarsPadding()) {
-            if (progress != null) {
-                LinearProgressIndicator(progress = { progress / QuranRepository.PAGE_COUNT.toFloat() }, Modifier.fillMaxWidth(), color = Accent)
-                Text("المصحف بينزل… ${progress.toArabicDigits()} / ٦٠٤", Modifier.padding(horizontal = 8.dp), fontSize = 11.sp)
-            }
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MistakeType.entries.forEach { t ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(t.color); Spacer(Modifier.width(4.dp)); Text(t.label, fontSize = 11.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddMistakeSheet(
+internal fun AddMistakeSheet(
     targets: List<Pair<Word, Int>>,
     vm: AppViewModel,
     onDismiss: () -> Unit,
@@ -704,7 +380,7 @@ private fun AddMistakeSheet(
     val first = words.first()
     // الوقف اللازم لا يُسجَّل إلا على كلمة عليها علامته
     val waqfAllowed = words.all { it.hasWaqfLazim() }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), ) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).imePadding().verticalScroll(rememberScrollState())) {
             Text(
                 words.joinToString(" ") { it.text }, Modifier.fillMaxWidth(),
@@ -716,7 +392,7 @@ private fun AddMistakeSheet(
                     append("سورة ${vm.chapterName(first.surah)}، الآية ${first.ayah.toArabicDigits()}")
                     if (words.size > 1) append(" • عدد الكلمات: ${words.size.toArabicDigits()}")
                 },
-                Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray, fontSize = 13.sp,
+                Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
             )
             Spacer(Modifier.height(4.dp))
             Text("نوع الخطأ", fontWeight = FontWeight.Bold)
@@ -737,7 +413,7 @@ private fun AddMistakeSheet(
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Dot(if (sel) Color.White else t.color, 12)
                                 Spacer(Modifier.width(8.dp))
-                                Text(t.label, color = if (sel) Color.White else Ink, fontWeight = FontWeight.SemiBold)
+                                Text(t.label, color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -745,9 +421,9 @@ private fun AddMistakeSheet(
             }
             if (!waqfAllowed) Text(
                 if (words.size == 1) "الكلمة دي مفيش عليها علامة وقف لازم." else "فيه كلمات من اللي علّمتها مفيش عليها علامة وقف لازم.",
-                fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp),
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
-            type?.let { Text(it.hint, fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp)) }
+            type?.let { Text(it.hint, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = note, onValueChange = { note = it },
@@ -764,7 +440,7 @@ private fun AddMistakeSheet(
 }
 
 @Composable
-private fun DetailSheet(
+internal fun DetailSheet(
     word: Word, list: List<Mistake>, vm: AppViewModel,
     onDismiss: () -> Unit, onDelete: (Mistake) -> Unit,
     onDeleteGroup: (Mistake) -> Unit, groupMembers: (String) -> List<Mistake>,
@@ -776,11 +452,11 @@ private fun DetailSheet(
     // أخطاء الكلمة نفسها أولًا، ثم أخطاء العبارات التي تقع الكلمة ضمنها (تسجيل واحد على عدة كلمات)
     val own = list.filter { it.group.isEmpty() || groupMembers(it.group).size <= 1 }
     val phrases = list.filter { it.group.isNotEmpty() && groupMembers(it.group).size > 1 }.distinctBy { it.group }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Paper) {
+    ModalBottomSheet(onDismissRequest = onDismiss, ) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
             if (own.isNotEmpty()) {
                 Text(word.text, Modifier.fillMaxWidth(), fontFamily = family, fontSize = 34.sp, textAlign = TextAlign.Center)
-                Text("عدد الأخطاء في الكلمة دي: ${own.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
+                Text("عدد الأخطاء في الكلمة دي: ${own.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 own.sortedByDescending { it.createdAt }.forEach { m ->
                     MistakeRow(m, fmt, onResolve = { onResolve(m) }, onDelete = { onDelete(m) })
@@ -794,7 +470,7 @@ private fun DetailSheet(
                     members.joinToString(" ") { it.wordText }, Modifier.fillMaxWidth(),
                     fontFamily = family, fontSize = 26.sp, textAlign = TextAlign.Center,
                 )
-                Text("خطأ واحد على عبارة من ${members.size.toArabicDigits()} كلمات", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Gray)
+                Text("خطأ واحد على عبارة من ${members.size.toArabicDigits()} كلمات", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 MistakeRow(m, fmt, onResolve = { onResolveGroup(m) }, onDelete = { onDeleteGroup(m) })
                 HorizontalDivider()
@@ -815,42 +491,45 @@ private fun MistakeRow(m: Mistake, fmt: SimpleDateFormat, onResolve: () -> Unit,
         Column(Modifier.weight(1f)) {
             Text(m.type.label, color = m.type.color, fontWeight = FontWeight.Bold)
             if (m.note.isNotBlank()) Text(m.note)
-            if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = Color.Gray)
-            if (m.from.isNotEmpty()) Text(if (m.from.startsWith("الطالب ")) "سجّله ${m.from} لنفسه" else "من الشيخ ${m.from}", fontSize = 11.sp, color = SelectColor)
+            if (m.createdAt > 0) Text(fmt.format(Date(m.createdAt)), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (m.from.isNotEmpty()) Text(if (m.from.startsWith("الطالب ")) "سجّله ${m.from} لنفسه" else "من الشيخ ${m.from}", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
         }
         if (m.from.isEmpty() || m.from.startsWith("الطالب ")) {
-            // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «حذف»: لخطأ سُجّل بالخطأ
+            // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «امسح»: لخطأ سُجّل بالخطأ
             IconButton(onClick = onResolve) { Icon(Icons.Default.Check, "اتصحّح", tint = Color(0xFF2E7D32)) }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف", tint = Color.Gray) }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "امسح", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
 @Composable
-private fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
-    var pageText by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
+internal fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val pageNo = query.map { if (it in '٠'..'٩') '0' + (it - '٠') else it }.joinToString("").trim().toIntOrNull()
+    val shown = remember(query, vm.chapters) {
+        val q = plainArabic(query)
+        if (q.isEmpty() || pageNo != null) vm.chapters else vm.chapters.filter { plainArabic(it.name).contains(q) }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = pageText, onValueChange = { s -> pageText = s.filter { it.isDigit() }.take(3) },
-                    label = { Text("رقم الصفحة") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = { pageText.toIntOrNull()?.takeIf { it in 1..QuranRepository.PAGE_COUNT }?.let(onGo) }) { Text("انتقال") }
-            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it.take(30) },
+                label = { Text("اسم السورة أو رقم الصفحة") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(8.dp))
+            if (pageNo != null && pageNo in 1..QuranRepository.PAGE_COUNT) Button(onClick = { onGo(pageNo) }, modifier = Modifier.fillMaxWidth()) {
+                Text("روح لصفحة ${pageNo.toArabicDigits()}")
+            }
             if (vm.chapters.isEmpty()) {
-                Text("الفهرس محتاج نت أول مرة بس")
+                Text("محتاج نت عشان الفهرس ينزل. جرّب لما يكون فيه.")
                 TextButton(onClick = { vm.loadMeta() }) { Text("جرّب تاني") }
             }
             LazyColumn {
-                items(vm.chapters, key = { it.id }) { c ->
+                items(shown, key = { it.id }) { c ->
                     ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Paper),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text("${c.id.toArabicDigits()}. سورة ${c.name}") },
-                        trailingContent = { Text("صفحة ${c.startPage.toArabicDigits()}", color = Color.Gray) },
+                        trailingContent = { Text("صفحة ${c.startPage.toArabicDigits()}", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         modifier = Modifier.clickable { onGo(c.startPage) },
                     )
                 }
@@ -859,443 +538,7 @@ private fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> U
     }
 }
 
-@Composable
-private fun MistakesListSheet(mistakes: List<Mistake>, vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
-    var filter by remember { mutableStateOf<MistakeType?>(null) }
-    val shown = remember(mistakes, filter) {
-        mistakes.filter { filter == null || it.type == filter }
-            .sortedWith { a, b ->
-                val x = a.sortKey; val y = b.sortKey
-                (0 until minOf(x.size, y.size)).map { x[it].compareTo(y[it]) }.firstOrNull { it != 0 } ?: 0
-            }
-    }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
-        Column(Modifier.fillMaxHeight(0.9f)) {
-            Text("قائمة الأخطاء", Modifier.padding(horizontal = 16.dp), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("الكل ${mistakes.size.toArabicDigits()}") })
-                MistakeType.entries.forEach { t ->
-                    FilterChip(
-                        selected = filter == t,
-                        onClick = { filter = if (filter == t) null else t },
-                        label = { Text("${t.label} ${mistakes.count { it.type == t }.toArabicDigits()}") },
-                        leadingIcon = { Dot(t.color) },
-                    )
-                }
-            }
-            if (shown.isEmpty()) Text("مفيش أخطاء", Modifier.padding(16.dp), color = Color.Gray)
-            LazyColumn {
-                items(shown, key = { it.id }) { m ->
-                    val (s, a) = m.sortKey.let { it.getOrElse(0) { 0 } to it.getOrElse(1) { 0 } }
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Paper),
-                        leadingContent = { Dot(m.type.color, 14) },
-                        headlineContent = { Text(m.wordText, fontFamily = vm.hafsFamily ?: FontFamily.Serif, fontSize = 22.sp) },
-                        supportingContent = {
-                            Text(buildString {
-                                append("${m.type.label} • سورة ${vm.chapterName(s)}، الآية ${a.toArabicDigits()} • صفحة ${m.page.toArabicDigits()}")
-                                if (m.note.isNotBlank()) append("\n${m.note}")
-                            })
-                        },
-                        modifier = Modifier.clickable { onGo(m.page) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-
-// ======================= الحسابات والربط =======================
-
-@Composable
-private fun SendBar(st: StudentProfile, syncReady: Boolean, signedIn: Boolean, onSend: () -> Unit, onSignIn: () -> Unit) {
-    if (!st.dirty && st.linkId.isNotEmpty() && st.status == "accepted") return
-    Surface(color = Color(0xFFE0F2F1)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when {
-                    !syncReady -> "المزامنة مش شغالة؛ الأخطاء محفوظة على الموبايل ده"
-                    !signedIn -> "سجّل دخول بحساب جوجل عشان تبعت لـ${st.name} أخطاءه"
-                    st.linkId.isEmpty() -> "بنجهّز دعوة ${st.name}…"
-                    st.status == "declined" -> "${st.name} رفض الدعوة. ابعتها تاني من «الحسابات والربط»"
-                    st.status != "accepted" -> "مستنيين ${st.name} يقبل الدعوة؛ أخطاءه محفوظة هنا ومش هتتبعت قبل ما يقبل"
-                    else -> "فيه تعديلات متبعتتش لـ${st.name}، وهتتبعت لوحدها لما تنقل أو تخرج"
-                },
-                fontSize = 12.sp, modifier = Modifier.weight(1f),
-            )
-            if (syncReady) TextButton(onClick = if (signedIn) onSend else onSignIn) {
-                Text(if (!signedIn) "تسجيل الدخول" else if (st.status != "accepted" && st.linkId.isNotEmpty()) "حدّث الحالة" else "ابعت دلوقتي")
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfilesSheet(
-    vm: AppViewModel,
-    st: ProfileState,
-    onDismiss: () -> Unit,
-    onAddTeacher: () -> Unit,
-    onSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    var confirmDelete by remember { mutableStateOf<StudentProfile?>(null) }
-    var confirmUnlink by remember { mutableStateOf<TeacherLink?>(null) }
-    LaunchedEffect(Unit) {
-        vm.refreshTeachers(force = false, minGapMs = 30_000)
-        if (st.teacher) vm.refreshRequests(force = false, minGapMs = 30_000)
-    }
-    val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Paper) {
-        LazyColumn(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
-            item {
-                // الحساب
-                Surface(shape = RoundedCornerShape(10.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("الحساب", fontWeight = FontWeight.Bold)
-                        when {
-                            !vm.sync.ready -> Text("المزامنة بين الأجهزة مش شغالة في الإصدار ده.", fontSize = 12.sp, color = Color.Gray)
-                            vm.accountEmail.isNotEmpty() -> {
-                                Text(vm.accountEmail, fontSize = 14.sp)
-                                if (st.teacher) Text("طالبك يكتب الإيميل ده عشان يطلب يحفظ عندك.", fontSize = 11.sp, color = Color.Gray)
-                                TextButton(onClick = onSignOut, contentPadding = PaddingValues(0.dp)) { Text("تسجيل الخروج") }
-                            }
-                            else -> {
-                                Text("سجّل دخول بحساب جوجل عشان تربط حسابك بالشيخ أو بطلابك.", fontSize = 12.sp, color = Color.Gray)
-                                Button(onClick = onSignIn, enabled = vm.sync.googleReady && !vm.signingIn, modifier = Modifier.padding(top = 6.dp)) { Text(if (vm.signingIn) "بندخّلك…" else "ادخل بحساب جوجل") }
-                                vm.signInError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                // الدور: يمكن اختيار الاثنين معًا
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = st.student, onClick = { vm.setRole(!st.student, st.teacher) }, label = { Text("أحفظ عند شيخ") })
-                    FilterChip(selected = st.teacher, onClick = { vm.setRole(st.student, !st.teacher) }, label = { Text("أُحفِّظ طلابًا") })
-                }
-                Spacer(Modifier.height(4.dp))
-                ProfileRow("مصحفي", if (st.student) "أخطائي واللي مشايخي بيبعتوه" else "أخطائي", st.current == SELF) { vm.switchProfile(SELF); onDismiss() }
-                if (st.teacher) Text("طلابي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-            }
-            items(if (st.teacher) st.students else emptyList(), key = { it.id }) { s ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) {
-                        ProfileRow(
-                            s.name,
-                            s.email + if (s.dirty) " • تعديلات متبعتتش" else "",
-                            st.current == s.id,
-                        ) { vm.switchProfile(s.id); onDismiss() }
-                    }
-                    IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "حذف الطالب", tint = Color.Gray) }
-                }
-            }
-            if (st.teacher && vm.requests.isNotEmpty()) {
-                item { Text("طلبات انضمام", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)) }
-                items(vm.requests, key = { "req" + it.id }) { r ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFFFF3E0), modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(r.studentName.ifBlank { r.studentEmail }, fontWeight = FontWeight.SemiBold)
-                            Text(r.studentEmail, fontSize = 12.sp, color = Color.Gray)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                Button(onClick = { vm.answerRequest(r, true) }) { Text("قبول") }
-                                OutlinedButton(onClick = { vm.answerRequest(r, false) }) { Text("رفض") }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                if (st.student) Text("مشايخي", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
-                if (st.student && st.teachers.isEmpty()) {
-                    Text("اكتب إيميل جوجل بتاع شيخك عشان طلبك يوصله، ولو قبل هتوصلك أخطاءك وتقدّمك.", fontSize = 13.sp, color = Color.Gray)
-                }
-            }
-            items(if (st.student) st.teachers else emptyList(), key = { it.linkId }) { t ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(if (t.teacherName.isNotBlank()) "الشيخ ${t.teacherName}" else t.teacherEmail, fontWeight = FontWeight.Medium)
-                        Text(
-                            when {
-                                t.status == "pending" -> "${t.teacherEmail} • مستنيين الشيخ يقبل"
-                                t.status == "declined" -> "${t.teacherEmail} • رفض الطلب"
-                                t.updatedAt > 0 -> "آخر تحديث: ${fmt.format(java.util.Date(t.updatedAt))}"
-                                else -> "لسه مبعتش حاجة"
-                            },
-                            fontSize = 12.sp, color = Color.Gray,
-                        )
-                    }
-                    if (t.status == "declined") IconButton(onClick = { vm.reRequestTeacher(t.linkId) }) { Icon(Icons.Default.Refresh, "ابعت الطلب تاني") }
-                    IconButton(onClick = { confirmUnlink = t }) { Icon(Icons.Default.Delete, if (t.status == "accepted") "فصل الشيخ" else "إلغاء الطلب", tint = Color.Gray) }
-                }
-            }
-            item {
-                if (st.student) OutlinedButton(onClick = onAddTeacher, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("إضافة شيخ") }
-            }
-        }
-    }
-    confirmUnlink?.let { t ->
-        AlertDialog(
-            onDismissRequest = { confirmUnlink = null },
-            title = { Text(if (t.status == "accepted") "فصل الشيخ؟" else "إلغاء الطلب؟") },
-            text = { Text(if (t.status == "accepted") "الأخطاء اللي جت منه هتتمسح من الموبايل ده، والربط بينكم هيتفك." else "الطلب هيتمسح ومش هيوصل للشيخ.") },
-            confirmButton = { TextButton(onClick = { vm.unlinkTeacher(t.linkId); confirmUnlink = null }) { Text("نعم") } },
-            dismissButton = { TextButton(onClick = { confirmUnlink = null }) { Text("إلغاء") } },
-        )
-    }
-    confirmDelete?.let { s ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("حذف الطالب ${s.name}؟") },
-            text = { Text("أخطاءه وجلساته هتتمسح من الموبايل ده، والربط بينكم هيتفك.") },
-            confirmButton = { TextButton(onClick = { vm.deleteStudent(s.id); confirmDelete = null }) { Text("حذف") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("إلغاء") } },
-        )
-    }
-}
-
-@Composable
-private fun ProfileRow(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (selected) SelectColor.copy(alpha = 0.12f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, SelectColor) else null,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, fontSize = 12.sp, color = Color.Gray)
-        }
-    }
-}
-
-@Composable
-private fun AddTeacherDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
-    var email by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("إضافة شيخ") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    email, { email = it }, label = { Text("إيميل جوجل للشيخ") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                )
-                Text("طلبك هيوصل للشيخ لما يفتح التطبيق بالإيميل ده، ولو قبل هتظهر في «طلابي» عنده.", fontSize = 12.sp, color = Color.Gray)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onAdd(email) }, enabled = email.isNotBlank()) { Text("ابعت الطلب") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
-    )
-}
-
-@Composable
-private fun LoginGate(busy: Boolean, error: String?, onSignIn: () -> Unit, onSkip: () -> Unit) {
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = {},
-        properties = androidx.compose.ui.window.DialogProperties(
-            dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false,
-        ),
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("تثبيت الحفظ", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(SLOGAN, fontSize = 15.sp, color = Green)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "سجّل دخول بجوجل عشان الشيخ يرتبط بطلابه، وأخطاءك تتزامن بين أجهزتك. ولو اشتكيت من حاجة أو طلبت ميزة نقدر نوصلك على طول. ولو مش عايز، عادي، تقدر تبلّغنا من غير ما نعرف انت مين.",
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = Color.Gray,
-                )
-                Spacer(Modifier.height(28.dp))
-                Button(onClick = onSignIn, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "بندخّلك…" else "ادخل بحساب جوجل")
-                }
-                if (error != null) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                Spacer(Modifier.height(24.dp))
-                TextButton(onClick = onSkip) { Text("تخطّي (مصحفي بس)", fontSize = 13.sp) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RoleDialog(onChoose: (Int) -> Unit) {
-    AlertDialog(
-        onDismissRequest = { onChoose(0) },
-        title = { Text("هتستخدم التطبيق إزاي؟") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تقدر تغيّر ده في أي وقت من «الحسابات والربط».", fontSize = 12.sp, color = Color.Gray)
-                OutlinedButton(onClick = { onChoose(1) }, modifier = Modifier.fillMaxWidth()) { Text("أحفظ عند شيخ") }
-                OutlinedButton(onClick = { onChoose(2) }, modifier = Modifier.fillMaxWidth()) { Text("أُحفِّظ طلابًا") }
-                OutlinedButton(onClick = { onChoose(3) }, modifier = Modifier.fillMaxWidth()) { Text("الاثنان معًا") }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onChoose(0) }) { Text("بعدين") } },
-    )
-}
-
-
-// ---------- الشرح التعريفي ----------
-private val Green = Color(0xFF1B5E20)
-private val GreenSoft = Color(0xFFE3F1E5)
-
-private const val SLOGAN = "حتى لا يتفلَّت"
-
-private class IntroSlide(val title: String, val body: String, val points: List<String>, val art: @Composable () -> Unit)
-
-@Composable
-private fun IntroCircle(content: @Composable () -> Unit) {
-    Box(Modifier.size(190.dp).clip(CircleShape).background(GreenSoft), contentAlignment = Alignment.Center) { content() }
-}
-
-@Composable
-private fun MiniMushaf() {
-    val marks = mapOf(1 to MistakeType.entries[0].color, 5 to MistakeType.entries[1].color, 9 to MistakeType.entries[3].color)
-    Column(
-        Modifier.size(width = 130.dp, height = 150.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFFBF0))
-            .border(1.5.dp, Green, RoundedCornerShape(10.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        repeat(6) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                repeat(4) { col ->
-                    val c = marks[row * 4 + col] ?: Color(0xFFBDBDBD)
-                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PersonBadge(label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-            Text(label.take(1), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(label, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun Onboarding(onDone: () -> Unit) {
-    val slides = remember {
-        listOf(
-            IntroSlide(
-                "تثبيت الحفظ",
-                "بيساعدك تراجع حفظك وتثبّته على مصحف المدينة، صفحة صفحة وكلمة كلمة.",
-                listOf("حد يسمّع لك أو انت تسمّع لغيرك", "الغلط بيتسجّل على الكلمة نفسها", "ترجع له وتراجعه لحد ما يثبت"),
-            ) { IntroCircle { MiniMushaf() } },
-            IntroSlide(
-                "سجّل الخطأ بلمسة",
-                "وانت بتسمع، علّم على الكلمة اللي غلط فيها واختار نوع الخطأ.",
-                listOf("اضغط مطوّلًا على الكلمة", "اسحب على كذا كلمة، وتتحسب خطأ واحد", "لما تصحّح الخطأ بيختفي من المصحف ويتحسب في الإحصائيات"),
-            ) {
-                IntroCircle {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ", fontSize = 22.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(SelectColor.copy(alpha = 0.3f)).padding(horizontal = 8.dp, vertical = 2.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MistakeType.entries.take(4).forEach { Dot(it.color, 22) }
-                        }
-                    }
-                }
-            },
-            IntroSlide(
-                "أنواع الأخطاء بألوان ثابتة",
-                "كل نوع ليه لون ثابت، فتعرف الخطأ من نظرة.",
-                MistakeType.entries.map { it.label },
-            ) {
-                IntroCircle {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MistakeType.entries.chunked(4).forEach { rowItems ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { rowItems.forEach { Dot(it.color, 26) } }
-                        }
-                    }
-                }
-            },
-            IntroSlide(
-                "اربط الطالب بشيخه",
-                "الطالب يبعت طلب لشيخه بإيميل جوجل، والشيخ يقبل أو يرفض.",
-                listOf("بعد القبول الشيخ يشوف أخطاء الطالب ويتابع تقدّمه", "الأخطاء اللي الطالب يسجّلها لنفسه بتظهر لشيخه كمان", "الشيخ يقدر يحذف أي خطأ أو يصحّحه", "التطبيق شغال من غير حساب كمان لمصحفك انت"),
-            ) {
-                IntroCircle {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PersonBadge("طالب", Color(0xFF00897B))
-                        Text("⟵ طلب", fontSize = 13.sp, color = Color.Gray)
-                        PersonBadge("شيخ", Green)
-                    }
-                }
-            },
-        )
-    }
-    val pager = rememberPagerState(pageCount = { slides.size })
-    val scope = rememberCoroutineScope()
-    val last = pager.currentPage == slides.lastIndex
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = {},
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                    TextButton(onClick = onDone, modifier = Modifier.alpha(if (last) 0f else 1f)) { Text("تخطّي", color = Color.Gray) }
-                }
-                HorizontalPager(pager, modifier = Modifier.weight(1f).fillMaxWidth()) { i ->
-                    val s = slides[i]
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        s.art()
-                        Spacer(Modifier.height(24.dp))
-                        Text(s.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        if (i == 0) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(SLOGAN, fontSize = 17.sp, color = Green, textAlign = TextAlign.Center)
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(s.body, textAlign = TextAlign.Center, color = Color.Gray)
-                        Spacer(Modifier.height(16.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            s.points.forEachIndexed { k, p ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (i == 2) Dot(MistakeType.entries[k].color, 14)
-                                    else Icon(Icons.Default.Check, null, tint = Green, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(p, fontSize = 15.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (pager.currentPage > 0) OutlinedButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Text("السابق") }
-                    else Spacer(Modifier.width(88.dp))
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
-                        repeat(slides.size) { k ->
-                            Box(
-                                Modifier.padding(3.dp).height(8.dp).width(if (k == pager.currentPage) 22.dp else 8.dp)
-                                    .clip(CircleShape).background(if (k == pager.currentPage) Green else Color(0xFFC8D6CA)),
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = { if (last) onDone() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
-                        colors = ButtonDefaults.buttonColors(containerColor = Green),
-                    ) { Text(if (last) "ابدأ" else "التالي") }
-                }
-            }
-        }
-    }
-}
+/** للبحث: من غير تشكيل وبهمزات موحّدة */
+internal fun plainArabic(s: String): String = s.trim()
+    .filterNot { it in '\u064B'..'\u065F' || it == '\u0670' || it == 'ـ' }
+    .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ٱ', 'ا').replace('ة', 'ه').replace('ى', 'ي')

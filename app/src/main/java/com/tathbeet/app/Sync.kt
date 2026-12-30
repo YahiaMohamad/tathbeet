@@ -24,6 +24,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * المزامنة بين الشيخ والطالب عبر Firestore، والهوية بحساب جوجل.
@@ -57,6 +58,10 @@ class Sync(context: Context) {
     val uid: String get() = if (ready) auth.currentUser?.uid.orEmpty() else ""
     val displayName: String
         get() = if (ready) auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: email.substringBefore('@') else ""
+
+    /** هل كل الكتابات وصلت للحساب؟ (بنستنى شوية بس) */
+    suspend fun allSent(): Boolean = !signedIn ||
+        withTimeoutOrNull(4_000) { runCatching { db.waitForPendingWrites().await() }; true } == true
 
     // ---------- الهوية ----------
     /** يرجع null عند النجاح، أو رسالة الخطأ المناسبة */

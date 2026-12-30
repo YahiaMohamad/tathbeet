@@ -16,7 +16,7 @@ android {
         targetSdk = 34
         // رقم الإصدار = رقم تشغيل البناء على GitHub (نفس رقم وسم الإصدار build-N)، فيعرف التطبيق أن هناك أحدث
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4
-        versionName = "0.5"
+        versionName = "0.6"
 
         // إعدادات Firebase (ليست أسرارًا). إن لم يوجد الملف تبقى المزامنة معطّلة ويعمل التطبيق محليًا.
         val fb = Properties().apply {
@@ -55,6 +55,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all {
+            it.systemProperty("robolectric.graphicsMode", "NATIVE")
+            it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("tathbeet.data", System.getenv("TATHBEET_DATA") ?: "")
+            it.maxHeapSize = "2g"
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -64,7 +73,13 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.26.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.26.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     val bom = platform("androidx.compose:compose-bom:2024.09.03")
+    testImplementation(bom)
     implementation(bom)
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
@@ -73,7 +88,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
