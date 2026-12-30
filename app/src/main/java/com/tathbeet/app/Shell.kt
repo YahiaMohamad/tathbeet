@@ -182,24 +182,26 @@ private fun Tabs(
             modifier = Modifier.weight(1f),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (!hidden) TopAppBar(
-                    title = {
-                        if (tab == Tab.MUSHAF) MushafTitle(vm, state) { onIndex(true) }
-                        else Text(tab.label, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                    },
-                    actions = {
-                        if (tab == Tab.MUSHAF) IconButton(onClick = { onIndex(true) }) { Icon(Icons.Outlined.Search, "دوّر على سورة أو صفحة") }
-                        FeedbackAction(onFeedback)
-                        SettingsAction(onSettings)
-                    },
-                )
+                if (!hidden) CappedFont(1.15f) {
+                    TopAppBar(
+                        title = {
+                            if (tab == Tab.MUSHAF) MushafTitle(vm, state) { onIndex(true) }
+                            else Text(tab.label, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                        },
+                        actions = {
+                            if (tab == Tab.MUSHAF) IconButton(onClick = { onIndex(true) }) { Icon(Icons.Outlined.Search, "دوّر على سورة أو صفحة") }
+                            FeedbackAction(onFeedback)
+                            SettingsAction(onSettings)
+                        },
+                    )
+                }
             },
             bottomBar = {
                 if (!hidden) Column {
                     if (tab == Tab.MUSHAF) state.currentStudent?.let { st ->
                         SendBar(st, vm.sync.ready, vm.accountEmail.isNotEmpty(), onSend = { vm.sendNow() }, onSignIn = { vm.signIn(ctx) })
                     }
-                    if (!wide) NavigationBar {
+                    if (!wide) CappedFont(1f) { NavigationBar {
                         Tab.entries.forEach { t ->
                             NavigationBarItem(
                                 selected = t == tab, onClick = { onTab(t) },
@@ -208,7 +210,7 @@ private fun Tabs(
                                 modifier = Modifier.testTag("tab_" + t.screen),
                             )
                         }
-                    }
+                    } }
                 }
             },
         ) { pad ->
@@ -305,11 +307,14 @@ private fun Mushaf(vm: AppViewModel, showIndex: Boolean, onIndex: (Boolean) -> U
                             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onBare)
                             .testTag("page"),
                     ) {
-                        MushafPager(
-                            vm = vm, twoPage = twoPage, byKey = byKey,
-                            jumpTo = jumpTo, onJumpDone = { jumpTo = null },
-                            onTap = { w, p -> if (byKey.containsKey(w.key)) detailTarget = w to p },
-                        )
+                        // حجم خط المصحف محسوب على الشاشة نفسها، فخط الموبايل الكبير كان بيركّب الكلمات
+                        CappedFont(1f) {
+                            MushafPager(
+                                vm = vm, twoPage = twoPage, byKey = byKey,
+                                jumpTo = jumpTo, onJumpDone = { jumpTo = null },
+                                onTap = { w, p -> if (byKey.containsKey(w.key)) detailTarget = w to p },
+                            )
+                        }
                     }
                 }
             }

@@ -64,13 +64,13 @@ internal fun SettingsPage(
         }
 
         SettingsSection("المظهر")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        CappedFont(1.2f) { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("زي الموبايل", "فاتح", "غامق").forEachIndexed { i, label ->
-                SegmentedButton(selected = vm.themeMode == i, onClick = { vm.chooseTheme(i) }, shape = SegmentedButtonDefaults.itemShape(i, 3)) {
-                    Text(label, maxLines = 1, fontSize = 13.sp)
+                SegmentedButton(selected = vm.themeMode == i, onClick = { vm.chooseTheme(i) }, shape = SegmentedButtonDefaults.itemShape(i, 3), icon = {}) {
+                    Text(label, fontSize = 13.sp, textAlign = TextAlign.Center)
                 }
             }
-        }
+        } }
 
         SettingsSection("الحساب")
         if (vm.accountEmail.isNotEmpty()) {

@@ -10,6 +10,9 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,3 +75,10 @@ internal fun ProfileSwitch(vm: AppViewModel, state: ProfileState, modifier: Modi
 }
 
 internal fun ProfileState.hasChoice() = current != SELF || (teacher && students.isNotEmpty())
+
+/** أماكن مساحتها ثابتة (الشريطين وصفحة المصحف): خط الموبايل الكبير مايكبرش فيها أكتر من [max] */
+@Composable
+internal fun CappedFont(max: Float, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(d.density, minOf(d.fontScale, max)), content = content)
+}

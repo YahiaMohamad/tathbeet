@@ -3,9 +3,11 @@ package com.tathbeet.app
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,7 +22,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ar-rEG-ldrtl-w360dp-h760dp-xhdpi", application = Application::class)
 class UiTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     // صفحات وخطوط المصحف بتتحط من برّه (TATHBEET_DATA) عشان اللقطات
     private val data = File(System.getProperty("tathbeet.data").orEmpty().ifEmpty { "none" })
@@ -33,7 +35,9 @@ class UiTest {
         val vm = AppViewModel(app)
         vm.profiles.update { it.copy(roleChosen = true, student = true) }
         if (mistakes && vm.visible.value.isEmpty()) {
-            fun w(key: String, text: String) = key.split(':').map { it.toInt() }.let { Word(key, it[0], it[1], it[2], "", text, 3, 1, false) } to 3
+            // نص الكلمة من الصفحة نفسها لو متاحة، عشان اللقطات تبقى زي الحقيقة
+            fun w(key: String, text: String) = (if (data.isDirectory) runBlocking { vm.repo.page(3) }.words.find { it.key == key } else null)
+                .let { it ?: key.split(':').map { n -> n.toInt() }.let { k -> Word(key, k[0], k[1], k[2], "", text, 3, 1, false) } } to 3
             vm.addMistakes(listOf(w("2:6:3", "كَفَرُوا۟")), MistakeType.FORGOT_WORD, "")
             vm.addMistakes(listOf(w("2:10:2", "قُلُوبِهِم")), MistakeType.SUBSTITUTED_WORD, "قال: صدورهم")
             vm.addMistakes(listOf(w("2:14:5", "ءَامَنُوا۟")), MistakeType.TASHKEEL, "")
@@ -71,6 +75,17 @@ class UiTest {
         rule.onNodeWithTag("feedback").assertDoesNotExist()
     }
 
+    @Test fun backGoesOneStep() {
+        start()
+        fun pressBack() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle() }
+        tab("dashboard"); settle()
+        rule.onNodeWithTag("settings").performClick(); settle()
+        rule.onNodeWithText("عن الناشر").performScrollTo().performClick(); settle()
+        pressBack(); rule.onNodeWithText("تطبيقاتنا").assertExists()
+        pressBack(); rule.onNodeWithTag("tab_dashboard").assertIsSelected()
+        pressBack(); rule.onNodeWithTag("tab_main").assertIsSelected()
+    }
+
     @Test fun tappingEmptyPageHidesBars() {
         start(mistakes = false)
         rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }
@@ -102,6 +117,9 @@ class UiTest {
     @Test @Config(fontScale = 2.0f) fun screenshotsBigFont() {
         start()
         shot("10-mushaf-big")
+        tab("list"); shot("12-mistakes-big")
+        tab("accounts"); shot("13-people-big")
+        tab("main")
         rule.onNodeWithTag("settings").performClick(); shot("11-settings-big")
     }
 }
