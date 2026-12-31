@@ -69,7 +69,7 @@ class AdCaptureTest {
     @Test fun capture() {
         File("build/shots/ad").mkdirs()
         // أيقونة التطبيق
-        val ic = app.packageManager.getApplicationIcon(app.applicationInfo)
+        val ic = app.getDrawable(R.mipmap.ic_launcher)!!
         val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
         ic.setBounds(0, 0, 512, 512); ic.draw(Canvas(bmp))
         File("build/shots/ad/icon.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
