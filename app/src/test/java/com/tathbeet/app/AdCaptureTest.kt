@@ -185,11 +185,6 @@ class AdCaptureTest {
         tab("accounts")
         mark("add_teacher", text("ضيف شيخ"))
         shot("people")
-        text("ضيف شيخ").performClick(); settle()
-        mark("email_field", text("إيميل جوجل للشيخ"))
-        shot("add_teacher")
-        text("إلغاء").performClick(); settle()
-
         // الإعدادات: المصحف
         tab("main")
         rule.onNodeWithTag("settings").performClick(); settle()
@@ -201,5 +196,13 @@ class AdCaptureTest {
         settle()
         mark("complete", text("المصحف كله على موبايلك ✓"))
         shot("settings_done")
+
+        // حوار ضيف شيخ في الآخر (مؤشر الكتابة مابيخليش الشاشة تسكت)
+        rule.onNodeWithContentDescription("رجوع").performClick(); settle()
+        tab("accounts")
+        rule.mainClock.autoAdvance = false
+        text("ضيف شيخ").performClick()
+        repeat(60) { rule.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/shots/ad/add_teacher.png")
     }
 }
