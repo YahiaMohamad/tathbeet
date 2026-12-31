@@ -184,13 +184,17 @@ class AdCaptureTest {
         // الشيخ والطلاب
         tab("accounts")
         mark("add_teacher", text("ضيف شيخ"))
+        mark("chip_student", text("أحفظ عند شيخ"))
         shot("people")
         // الإعدادات: المصحف
         tab("main")
         rule.onNodeWithTag("settings").performClick(); settle()
+        val f = AppViewModel::class.java.getDeclaredField("downloadedPages\$delegate").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        rule.runOnUiThread { (f.get(vm) as androidx.compose.runtime.MutableIntState).intValue = 0 }
+        settle()
         mark("download", text("نزّل المصحف كله"))
         shot("settings_none")
-        val f = AppViewModel::class.java.getDeclaredField("downloadedPages\$delegate").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         rule.runOnUiThread { (f.get(vm) as androidx.compose.runtime.MutableIntState).intValue = QuranRepository.PAGE_COUNT }
         settle()
@@ -203,6 +207,8 @@ class AdCaptureTest {
         rule.mainClock.autoAdvance = false
         text("ضيف شيخ").performClick()
         repeat(60) { rule.mainClock.advanceTimeByFrame() }
+        mark("email_field", text("إيميل جوجل للشيخ"))
+        File("build/shots/ad/rects.json").writeText(rects.toString())
         captureScreenRoboImage("build/shots/ad/add_teacher.png")
     }
 }
