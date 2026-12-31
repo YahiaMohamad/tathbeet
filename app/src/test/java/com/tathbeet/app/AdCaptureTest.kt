@@ -169,7 +169,7 @@ class AdCaptureTest {
         val now = System.currentTimeMillis()
         listOf(Triple(6, listOf(3, 4), 3), Triple(4, listOf(51, 52), 2), Triple(2, listOf(295), 1)).forEachIndexed { i, (n, pages, days) ->
             val start = now - days * 86_400_000L
-            store.addSession(Session("s$i", start, start + (18 + i * 4) * 60_000L, pages, n, i + 1))
+            store.addSession(Session("demo$i", start, start + (18 + i * 4) * 60_000L, pages, n, i + 1))
         }
         tab("dashboard"); settle()
         mark("types", text("أنواع الأخطاء"))
