@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -34,6 +35,7 @@ internal fun SettingsPage(
     vm: AppViewModel,
     onFeedback: () -> Unit,
     onApps: () -> Unit,
+    onApp: (String) -> Unit,
     onAbout: () -> Unit,
     onIntro: () -> Unit,
     modifier: Modifier = Modifier,
@@ -88,6 +90,15 @@ internal fun SettingsPage(
         NavRow(Icons.Outlined.SystemUpdate, if (vm.checkingUpdate) "بنشوف…" else "شوف لو فيه تحديث",
             "الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", arrow = false) { vm.checkUpdate(manual = true) }
         NavRow(Icons.Outlined.School, "اشرح لي التطبيق", null, onClick = onIntro)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("النسخ التجريبية")
+                Text("تحديثات بتوصلك قبل الناس، وممكن يكون فيها مشاكل.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = vm.beta, onCheckedChange = { vm.chooseBeta(it) }, modifier = Modifier.testTag("beta"))
+        }
+
+        FamilyTail(onOpenCard = onApp)
         NavRow(Icons.Outlined.Info, "عن الناشر", null, onClick = onAbout)
     }
 }

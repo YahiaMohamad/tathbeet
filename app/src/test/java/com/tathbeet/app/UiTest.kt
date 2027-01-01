@@ -96,6 +96,37 @@ class UiTest {
         rule.onNodeWithTag("settings").assertIsDisplayed()
     }
 
+    /** مثقال متثبّت والباقي لأ: منوّر بيفتح، والمطفي يودّي على كارته */
+    private fun installMithqal() {
+        val pm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        val cn = android.content.ComponentName("com.mithqal.app", "com.mithqal.app.Main")
+        pm.addActivityIfNotPresent(cn)
+        pm.addIntentFilterForActivity(cn, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER) })
+    }
+
+    @Test fun tailOfSettings() {
+        installMithqal()
+        val vm = start()
+        rule.onNodeWithTag("settings").performClick(); settle()
+        rule.onNodeWithText("عن الناشر").performScrollTo()
+        rule.onNodeWithContentDescription("مثقال، متثبّت، دوس تفتحه").assertExists()
+        rule.onNodeWithContentDescription("ميقات، مش متثبّت، دوس تشوفه").assertExists()
+        rule.onNodeWithTag("tail_com.tathbeet.app").assertDoesNotExist()
+        assertEquals(false, vm.beta)
+        shot("14-settings-tail")
+        rule.onNodeWithTag("tail_com.mashhood.app").performClick(); settle()
+        assertEquals("com.mashhood.app", vm.appsFocus)
+        shot("15-apps-focus")
+    }
+
+    @Test fun tailDark() {
+        installMithqal()
+        start(theme = 2)
+        rule.onNodeWithTag("settings").performClick(); settle()
+        rule.onNodeWithText("عن الناشر").performScrollTo()
+        shot("16-settings-tail-dark")
+    }
+
     @Test fun screenshots() {
         start()
         shot("1-mushaf")

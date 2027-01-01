@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- التحديث من داخل التطبيق: فتح مثبّت أندرويد لملف APK المنزَّل -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- التحديث من غير شاشة تأكيد (أندرويد 12 فيما فوق، ولتحديث التطبيق لنفسه بس) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- لمعرفة هل تطبيقاتنا الأخرى متثبّتة، فيظهر «افتح» بدل «نزّل» -->
     <queries>
@@ -41,6 +43,10 @@
                 <data android:mimeType="application/json" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

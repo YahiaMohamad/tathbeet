@@ -16,27 +16,38 @@ import java.net.URL
  * نزّل ملف APK وفتح مثبّت أندرويد. لا يحتاج إلى حساب ولا إلى مفاتيح.
  */
 class Updater(private val context: Context) {
-    data class Release(val build: Int, val url: String, val size: Long)
+    data class Release(val build: Int, val url: String, val size: Long, val sha256: String = "")
 
-    /** آخر إصدار منشور إن كان أحدث من المثبّت، وإلا null */
-    suspend fun newer(): Release? = withContext(Dispatchers.IO) {
-        val c = URL(LATEST_URL).openConnection() as HttpURLConnection
+    /** الأحدث من المثبّت إن وُجد، وإلا null. [beta] = المستخدم فاتح «النسخ التجريبية» */
+    suspend fun newer(beta: Boolean): Release? = withContext(Dispatchers.IO) {
+        val trial = if (beta) runCatching { trial() }.getOrNull() else null
+        val public = try { latestPublic() } catch (e: Exception) { if (trial == null) throw e else null }
+        UpdateRules.pick(public, trial, BuildConfig.VERSION_CODE)
+    }
+
+    private fun latestPublic(): Release? {
+        val o = JSONObject(read(LATEST_URL, "application/vnd.github+json"))
+        val build = o.getString("tag_name").substringAfter("build-", "").toIntOrNull() ?: return null
+        val assets = o.getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            if (a.getString("name").endsWith(".apk")) return Release(build, a.getString("browser_download_url"), a.optLong("size"))
+        }
+        return null
+    }
+
+    /** النسخة التجريبية الحالية: latest.json على إصدار ثابت اسمه beta */
+    private fun trial(): Release? = UpdateRules.parseTrial(read(TRIAL_URL, "application/json"))
+
+    private fun read(url: String, accept: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 20_000
-        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("Accept", accept)
         c.setRequestProperty("User-Agent", "Tathbeet-Android")
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            val o = JSONObject(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) })
-            val build = o.getString("tag_name").substringAfter("build-", "").toIntOrNull() ?: return@withContext null
-            val assets = o.getJSONArray("assets")
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) {
-                    return@withContext if (build > BuildConfig.VERSION_CODE) Release(build, a.getString("browser_download_url"), a.optLong("size")) else null
-                }
-            }
-            null
+            return c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }
         } finally {
             c.disconnect()
         }
@@ -45,7 +56,12 @@ class Updater(private val context: Context) {
     suspend fun download(r: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
         val out = File(dir, "tathbeet-${r.build}.apk")
+        if (!FamilyRules.allowedUrl(r.url)) throw IOException("مصدر غير مسموح")
         fetch(r.url, r.size, out, onProgress)
+        // مايتركّبش غير ملف التطبيق ده، وببصمته لو معروفة
+        val sha = if (r.sha256.isEmpty()) "" else FamilyRules.sha256(out)
+        val pkg = context.packageManager.getPackageArchiveInfo(out.path, 0)?.packageName
+        if (pkg != context.packageName || !sha.equals(r.sha256, ignoreCase = true)) { out.delete(); throw IOException("ملف غير صالح") }
         out
     }
 
@@ -98,5 +114,23 @@ class Updater(private val context: Context) {
 
     companion object {
         private const val LATEST_URL = "https://api.github.com/repos/YahiaMohamad/tathbeet/releases/latest"
+        private const val TRIAL_URL = "https://github.com/YahiaMohamad/tathbeet/releases/download/beta/latest.json"
     }
+}
+
+/** قرارات التحديث من غير أندرويد، عشان تتختبر */
+object UpdateRules {
+    private const val SOURCE = "https://github.com/YahiaMohamad/tathbeet/"
+
+    fun parseTrial(text: String): Updater.Release? = runCatching {
+        val o = JSONObject(text)
+        val url = o.getString("apkUrl")
+        val sha = o.getString("sha256")
+        if (!url.startsWith(SOURCE) || sha.length != 64) null
+        else Updater.Release(o.getInt("versionCode"), url, o.optLong("sizeBytes"), sha)
+    }.getOrNull()
+
+    /** الأعلى رقمًا بين العام والتجريبي، لو أحدث من المثبّت */
+    fun pick(public: Updater.Release?, trial: Updater.Release?, installed: Int): Updater.Release? =
+        listOfNotNull(public, trial).maxByOrNull { it.build }?.takeIf { it.build > installed }
 }

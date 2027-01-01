@@ -16,7 +16,7 @@ android {
         targetSdk = 34
         // رقم الإصدار = رقم تشغيل البناء على GitHub (نفس رقم وسم الإصدار build-N)، فيعرف التطبيق أن هناك أحدث
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 4
-        versionName = "0.6"
+        versionName = "0.7"
 
         // إعدادات Firebase (ليست أسرارًا). إن لم يوجد الملف تبقى المزامنة معطّلة ويعمل التطبيق محليًا.
         val fb = Properties().apply {

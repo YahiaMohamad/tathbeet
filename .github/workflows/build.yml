@@ -1,5 +1,7 @@
 name: Build APK
 
+# النشر للناس: Run workflow، أو commit يبدأ بـ release:، أو promote: test-N (نفس الملف اللي اتجرّب).
+# commit يبدأ بـ test: ينشر نسخة تجريبية للي فاتح «النسخ التجريبية» بس (claude/family.md §1-د).
 on:
   push:
   workflow_dispatch:
@@ -9,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    if: "!(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'promote:'))"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,12 +26,14 @@ jobs:
       - name: Restore signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
           elif [ ! -f app/release.keystore ]; then
             echo "::warning::لا يوجد مفتاح توقيع؛ يُبنى الملف بمفتاح الاختبار"
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            case "$MESSAGE" in test:*|release:*) PUBLISH=1 ;; *) PUBLISH= ;; esac
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$PUBLISH" ]; then
               echo "::error::لن يُنشر إصدار بلا مفتاح التوقيع الأصلي، لأن التحديث فوق النسخ المثبّتة سيفشل"
               exit 1
             fi
@@ -43,8 +48,7 @@ jobs:
           name: tathbeet-apk
           path: tathbeet.apk
       - name: Publish release (direct APK download)
-        # النشر يدوي: Actions ← Build APK ← Run workflow (يُنشر إصدار جديد عند تشغيله يدويًا فقط)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:'))
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
@@ -52,3 +56,38 @@ jobs:
           body: نزّل الملف tathbeet.apk ثم ثبّته.
           files: tathbeet.apk
           make_latest: true
+      # pre-release: الناس العادية و versions.json مابيشوفوهاش
+      - name: Publish a test build
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'test:')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="test-$GITHUB_RUN_NUMBER"
+          jq -n --argjson code "$GITHUB_RUN_NUMBER" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/tathbeet.apk" \
+            --arg sha "$(sha256sum tathbeet.apk | cut -d' ' -f1)" \
+            --argjson size "$(stat -c %s tathbeet.apk)" \
+            '{versionCode:$code, apkUrl:$url, sha256:$sha, sizeBytes:$size}' > latest.json
+          gh release create "$TAG" tathbeet.apk latest.json --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "نسخة تجربة $GITHUB_RUN_NUMBER" --notes "نسخة تجريبية."
+          gh release view beta >/dev/null 2>&1 || gh release create beta --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "التجريبية" --notes "ملف النسخة التجريبية الحالية."
+          gh release upload beta latest.json --clobber
+
+  # «promote: test-N»: نفس ملف التجربة بيتنشر للكل باسم build-N (النسخ القديمة بتقرا الرقم من الاسم ده)
+  promote:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'promote:')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tried build to everyone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          N=$(printf '%s' "$MESSAGE" | head -1 | grep -oE 'test-[0-9]+' | cut -d- -f2)
+          test -n "$N"
+          gh release download "test-$N" --pattern tathbeet.apk
+          SHA=$(gh api "repos/$GH_REPO/git/ref/tags/test-$N" --jq .object.sha)
+          gh release create "build-$N" tathbeet.apk --target "$SHA" --latest \
+            --title "تثبيت — الإصدار $N" --notes "نزّل الملف tathbeet.apk ثم ثبّته."

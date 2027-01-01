@@ -6,6 +6,19 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,10 +132,81 @@ object Family {
 }
 
 @Composable
-private fun CatalogImage(path: String, modifier: Modifier) {
+private fun CatalogImage(path: String, modifier: Modifier, colorFilter: ColorFilter? = null) {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(null, path) { value = Family.image(context, path) }
-    bitmap?.let { Image(it, null, modifier, contentScale = ContentScale.Fit) }
+    bitmap?.let { Image(it, null, modifier, contentScale = ContentScale.Fit, colorFilter = colorFilter) }
+}
+
+/** رقم بيزيد كل ما المستخدم يرجع للشاشة */
+@Composable
+private fun rememberResumed(): Int {
+    val context = LocalContext.current
+    var resumed by remember { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) { resumed++; FamilyDownloads.resume(context) }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return resumed
+}
+
+/** ذيل «الإعدادات» (family-ui.md §1.9): الاسم وسببه، وتطبيقاتنا التانية */
+@Composable
+internal fun FamilyTail(onOpenCard: (String) -> Unit) {
+    val context = LocalContext.current
+    val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
+    val resumed = rememberResumed()
+    val apps = catalog?.apps.orEmpty()
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalDivider()
+        Spacer(Modifier.height(20.dp))
+        apps.firstOrNull { it.id == context.packageName }?.let {
+            CatalogImage(it.icon, Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("تثبيت", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+        Text("حتى لا يتفلَّت", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            apps.filter { it.id != context.packageName }.forEach { app ->
+                val launch = remember(resumed, app.id) { context.packageManager.getLaunchIntentForPackage(app.id) }
+                TailIcon(app, installed = launch != null, Modifier.weight(1f)) {
+                    Insider.count("family_tap")
+                    if (launch == null) onOpenCard(app.id)
+                    else runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun TailIcon(app: FamilyApp, installed: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val label = app.name + if (installed) "، متثبّت، دوس تفتحه" else "، مش متثبّت، دوس تشوفه"
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = label }.testTag("tail_" + app.id).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(54.dp)) {
+            CatalogImage(
+                app.icon,
+                Modifier.size(50.dp).align(Alignment.Center).clip(RoundedCornerShape(12.dp)).alpha(if (installed) 1f else 0.45f),
+                if (installed) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }),
+            )
+            if (!installed) Surface(
+                color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(6.dp), modifier = Modifier.align(Alignment.BottomEnd).size(20.dp),
+            ) { Icon(Icons.Outlined.FileDownload, null, Modifier.padding(2.dp)) }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(app.name, fontSize = 12.sp, maxLines = 1, color = if (installed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -189,22 +273,19 @@ private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
 }
 
 /** «تطبيقاتنا»: الكروت على طول، وبعدها التعريف */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AppsPage(modifier: Modifier = Modifier) {
+internal fun AppsPage(modifier: Modifier = Modifier, focus: String? = null) {
     val context = LocalContext.current
     val catalog by produceState(Family.local(context)) { Family.refresh(context)?.let { value = it } }
     val versions by produceState(Family.localVersions(context)) { Family.refreshVersions(context)?.let { value = it } }
-    var resumed by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) { resumed++; FamilyDownloads.resume(context) }
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
+    val resumed = rememberResumed()
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        catalog?.let { c -> c.apps.filter { it.id != context.packageName }.forEach { AppCard(it, versions[it.id], resumed) } }
+        catalog?.let { c -> c.apps.filter { it.id != context.packageName }.forEach { a ->
+            val bring = remember { BringIntoViewRequester() }
+            if (a.id == focus) LaunchedEffect(Unit) { delay(300); bring.bringIntoView() }
+            Box(Modifier.bringIntoViewRequester(bring)) { AppCard(a, versions[a.id], resumed) }
+        } }
         catalog?.let { c ->
             HorizontalDivider()
             Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)

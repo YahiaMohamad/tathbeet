@@ -78,6 +78,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var updateProgress by mutableStateOf<Float?>(null); private set
     var checkingUpdate by mutableStateOf(false); private set
     private var pendingApk: File? = null
+    /** بيتركّب دلوقتي: رسالة «هيتقفل» ظاهرة */
+    var installing by mutableStateOf(false); private set
+
+    /** مفتاح «النسخ التجريبية»، مقفول من الأول */
+    var beta by mutableStateOf(prefs.getBoolean("beta", false)); private set
+    fun chooseBeta(on: Boolean) {
+        beta = on
+        update = null
+        prefs.edit().putBoolean("beta", on).remove("lastUpdateCheck").apply()
+        checkUpdate(manual = false)
+    }
+    /** التطبيق اللي دوسنا على أيقونته المطفية: «تطبيقاتنا» تنزل لكارته */
+    var appsFocus: String? = null
 
     /** التحقق تلقائيًا عند كل فتح للتطبيق (بفاصل 5 دقائق على الأكثر)، أو فورًا عند طلب المستخدم */
     fun checkUpdate(manual: Boolean) {
@@ -87,14 +100,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             checkingUpdate = true
             try {
-                val r = updater.newer()
+                val r = updater.newer(beta)
                 prefs.edit().putLong("lastUpdateCheck", now).apply()
                 update = r
                 if (r != null && prefs.getInt("updateShownFor", 0) != r.build) {
                     prefs.edit().putInt("updateShownFor", r.build).apply()
                     Insider.count("update_shown")
                 }
-                if (manual && r == null) message = "انت على آخر إصدار"
+                if (manual && r == null) message = "انت على أحدث نسخة ✓"
             } catch (e: Exception) {
                 if (manual) message = "معرفناش نشوف فيه تحديث ولا لأ، اتأكد من النت"
             } finally { checkingUpdate = false }
@@ -122,14 +135,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun installApk(apk: File) {
+        val app = getApplication<Application>()
         if (!updater.canInstall()) {
             // يلزم السماح للتطبيق بالتثبيت مرة واحدة، ثم نكمل عند العودة إليه
             pendingApk = apk
             message = "اسمح لـ«تثبيت» يثبّت التطبيقات، وارجع تاني عشان التحديث يكمل"
-            getApplication<Application>().startActivity(updater.unknownSourcesIntent())
-        } else {
-            pendingApk = null
-            getApplication<Application>().startActivity(updater.installIntent(apk))
+            app.startActivity(updater.unknownSourcesIntent())
+            return
+        }
+        pendingApk = null
+        SelfInstall.listener = { failure ->
+            installing = false
+            if (failure != null) { Insider.count("update_failed"); message = failure }
+        }
+        viewModelScope.launch {
+            // أندرويد الأقدم من 12 بيعرض شاشة التأكيد دايمًا، فمنقولش إنه هيتقفل لوحده
+            installing = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+            // نحفظ الجلسة قبل ما أندرويد يقفل التطبيق
+            endSession(); flushPending()
+            delay(2000)
+            try {
+                withContext(Dispatchers.IO) { SelfInstall.commit(app, apk) }
+                startSession()
+                delay(60_000)
+                installing = false
+            } catch (e: Exception) {
+                installing = false
+                startSession()
+                // الطريقة القديمة لو الجلسة ماتعملتش
+                app.startActivity(updater.installIntent(apk))
+            }
         }
     }
 
@@ -269,6 +304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshTeachers(force = false)
         refreshRequests()
         resumePendingInstall()
+        SelfInstall.showPending(getApplication())
         checkUpdate(manual = false)
         refreshStudentSelf()
         countDownloaded()

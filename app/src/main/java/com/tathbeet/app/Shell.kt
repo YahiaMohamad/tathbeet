@@ -122,9 +122,9 @@ private fun MainScreen(vm: AppViewModel) {
     } else saved.SaveableStateProvider(page) {
         when (page) {
             "settings" -> PageScaffold(SETTINGS_LABEL, ::back, ::feedback, snackbar) { m ->
-                SettingsPage(vm, onFeedback = ::feedback, onApps = { open("apps") }, onAbout = { open("about") }, onIntro = { replayIntro = true }, modifier = m)
+                SettingsPage(vm, onFeedback = ::feedback, onApps = { vm.appsFocus = null; open("apps") }, onApp = { vm.appsFocus = it; open("apps") }, onAbout = { open("about") }, onIntro = { replayIntro = true }, modifier = m)
             }
-            "apps" -> PageScaffold("تطبيقاتنا", ::back, ::feedback, snackbar) { AppsPage(it) }
+            "apps" -> PageScaffold("تطبيقاتنا", ::back, ::feedback, snackbar) { AppsPage(it, focus = vm.appsFocus) }
             "about" -> PageScaffold("عن الناشر", ::back, ::feedback, snackbar) { AboutPage(it) }
             else -> PageScaffold(FEEDBACK_LABEL, ::back, null, snackbar) { FeedbackPage(vm, onSent = ::back, modifier = it) }
         }
@@ -377,6 +377,12 @@ private fun Dialogs(vm: AppViewModel, state: ProfileState, startupDone: Boolean)
             dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("بعدين") } },
         )
     }
+    if (vm.installing) AlertDialog(
+        onDismissRequest = {},
+        title = { Text("بيتحدّث دلوقتي") },
+        text = { Text("التطبيق هيتقفل. افتحه تاني بعد ثواني.") },
+        confirmButton = {},
+    )
     vm.updateProgress?.let { p ->
         AlertDialog(
             onDismissRequest = {},
