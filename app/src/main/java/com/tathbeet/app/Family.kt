@@ -7,9 +7,6 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.ui.draw.alpha
@@ -18,7 +15,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -273,7 +269,6 @@ private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
 }
 
 /** «تطبيقاتنا»: الكروت على طول، وبعدها التعريف */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppsPage(modifier: Modifier = Modifier, focus: String? = null) {
     val context = LocalContext.current
@@ -281,11 +276,8 @@ internal fun AppsPage(modifier: Modifier = Modifier, focus: String? = null) {
     val versions by produceState(Family.localVersions(context)) { Family.refreshVersions(context)?.let { value = it } }
     val resumed = rememberResumed()
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        catalog?.let { c -> c.apps.filter { it.id != context.packageName }.forEach { a ->
-            val bring = remember { BringIntoViewRequester() }
-            if (a.id == focus) LaunchedEffect(Unit) { delay(300); bring.bringIntoView() }
-            Box(Modifier.bringIntoViewRequester(bring)) { AppCard(a, versions[a.id], resumed) }
-        } }
+        // اللي دوسنا على أيقونته من ذيل الإعدادات يطلع أول واحد
+        catalog?.let { c -> c.apps.filter { it.id != context.packageName }.sortedBy { it.id != focus }.forEach { key(it.id) { AppCard(it, versions[it.id], resumed) } } }
         catalog?.let { c ->
             HorizontalDivider()
             Text(c.publisher, fontWeight = FontWeight.Bold, fontSize = 18.sp)
