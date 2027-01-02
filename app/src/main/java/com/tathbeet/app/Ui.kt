@@ -323,7 +323,7 @@ private fun PageContent(
                             Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
                             vm.chapters.firstOrNull { it.id == slot.surah }?.let { info ->
                                 // الخانة البيضا في الرسمة من ٠٫٢٨ لحد ٠٫٧٢ من العرض
-                                val inset = maxWidth * 0.285f
+                                val inset = maxWidth * 0.315f
                                 val cell = Modifier.width(maxWidth * 0.08f).fillMaxHeight()
                                 HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = inset).then(cell))
                                 HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = inset).then(cell))
