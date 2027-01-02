@@ -192,8 +192,16 @@ class UiTest {
         val words = runBlocking { runCatching { vm.repo.page(3).words }.getOrDefault(emptyList()) }
             .filter { it.surah == 2 && it.ayah == 7 && !it.isEnd }
         if (words.size < 4) return
-        rule.runOnUiThread { vm.addMistakes(words.take(5).map { it to 3 }, MistakeType.FORGOT_AYAH_START, "") }; settle()
+        rule.runOnUiThread { vm.addMistakes(words.take(5).map { it to 3 }, MistakeType.FORGOT_WORD, "") }; settle()
         shot("30-one-block")
+        // والسحب على كلمات السطر الرابع وأنت لسه ضاغط
+        val page = rule.onNodeWithTag("page")
+        page.performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.93f, 305f)) }
+        rule.mainClock.advanceTimeBy(900); rule.waitForIdle()
+        page.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(width * 0.45f, 305f)) }
+        settle()
+        shot("31-dragging")
+        page.performTouchInput { up() }
     }
 
     @Test fun smartSearchJumps() {
