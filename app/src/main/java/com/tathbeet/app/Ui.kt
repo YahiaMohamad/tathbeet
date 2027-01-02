@@ -2,6 +2,10 @@
 
 package com.tathbeet.app
 
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
@@ -173,7 +177,7 @@ private fun PageFooter(page: Int, byKey: Map<String, List<Mistake>>) {
         MistakeType.entries.filter { it in here }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(page.toArabicDigits(), if (types.isEmpty()) Modifier.weight(1f) else Modifier.padding(end = 10.dp),
+        Text(page.toArabicDigits(), fontFamily = DigitFont, modifier = if (types.isEmpty()) Modifier.weight(1f) else Modifier.padding(end = 10.dp),
             textAlign = TextAlign.Center, fontSize = 12.sp, color = Color(0xFF6B6B6B))
         if (types.isNotEmpty()) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             types.forEach { t ->
@@ -237,8 +241,8 @@ internal fun MushafPage(
     val outer = if (framed && edges) modifier.bookEdge(page).padding(horizontal = 10.dp) else if (edges) modifier.bookEdge(page) else modifier
     Column(
         outer.mushafFrame(look).padding(
-            horizontal = if (look.headerInfo) 15.dp else if (framed) 12.dp else if (edges) 14.dp else 8.dp,
-            vertical = if (look.headerInfo) 15.dp else if (framed) 12.dp else 4.dp,
+            horizontal = if (look.headerInfo) 17.dp else if (framed) 12.dp else if (edges) 14.dp else 8.dp,
+            vertical = if (look.headerInfo) 16.dp else if (framed) 12.dp else 4.dp,
         ),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -312,15 +316,17 @@ private fun PageContent(
                 Box(Modifier.width(lineW).height(lineH), contentAlignment = Alignment.Center) {
                     when (slot) {
                         is Slot.Header -> if (look.headerInfo) BoxWithConstraints(
-                            Modifier.fillMaxWidth().fillMaxHeight(0.94f).drawBehind { surahBand(look) },
+                            Modifier.fillMaxWidth().fillMaxHeight(0.96f),
                             contentAlignment = Alignment.Center,
                         ) {
+                            Image(painterResource(R.drawable.surah_header), null, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
                             Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
                             vm.chapters.firstOrNull { it.id == slot.surah }?.let { info ->
-                                val medal = maxHeight * 0.8f
-                                val inset = maxWidth * MEDAL_AT - medal / 2
-                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = inset).size(medal))
-                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = inset).size(medal))
+                                // الخانة البيضا في الرسمة من ٠٫٢٨ لحد ٠٫٧٢ من العرض
+                                val inset = maxWidth * 0.285f
+                                val cell = Modifier.width(maxWidth * 0.08f).fillMaxHeight()
+                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = inset).then(cell))
+                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = inset).then(cell))
                             }
                         } else Box(
                             Modifier.fillMaxWidth().fillMaxHeight(0.82f)
@@ -358,24 +364,34 @@ private fun PageContent(
     }
 }
 
-/** جوه دايرة مربع السورة: الاسم فوق والرقم تحته */
+/** جنب اسم السورة: العنوان فوق والرقم تحته */
 @Composable
 private fun HeaderInfo(label: String, value: Int, look: MushafStyle, modifier: Modifier) {
     val size = with(LocalDensity.current) { 6.5.dp.toSp() }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(label, color = look.headerText, fontSize = size, lineHeight = size, maxLines = 1, softWrap = false)
-        Text(value.toArabicDigits(), color = look.headerText, fontSize = size * 1.3f, lineHeight = size * 1.3f, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value.toArabicDigits(), color = look.headerText, fontSize = size * 1.3f, lineHeight = size * 1.3f, fontFamily = DigitFont, maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
 private fun AyahNumber(ayah: Int, look: MushafStyle, modifier: Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val radius = minOf(constraints.maxWidth * 0.5f, constraints.maxHeight * 0.3f)
-        Canvas(Modifier.matchParentSize()) { ayahOrnament(look, radius) }
         val digits = ayah.toArabicDigits()
-        val size = with(LocalDensity.current) { (radius * if (digits.length > 2) 0.72f else 0.95f).toSp() }
-        Text(digits, color = look.headerText, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        val density = LocalDensity.current
+        if (look.marker == AyahMarker.ORNAMENT) {
+            // طول الزخرفة على قد مكان العلامة المطبوعة
+            val high = minOf(constraints.maxHeight * 0.82f, constraints.maxWidth * 1.45f)
+            val dp = with(density) { high.toDp() }
+            Image(painterResource(R.drawable.ayah_ornament), null, Modifier.requiredSize(dp * 0.75f, dp))
+            val size = with(density) { (high * if (digits.length > 2) 0.25f else 0.34f).toSp() }
+            Text(digits, color = look.headerText, fontSize = size, lineHeight = size, fontFamily = DigitFont, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        } else {
+            val radius = minOf(constraints.maxWidth * 0.5f, constraints.maxHeight * 0.3f)
+            Canvas(Modifier.matchParentSize()) { ayahOrnament(look, radius) }
+            val size = with(density) { (radius * if (digits.length > 2) 0.8f else 1.05f).toSp() }
+            Text(digits, color = look.headerText, fontSize = size, lineHeight = size, fontFamily = DigitFont, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -607,3 +623,6 @@ internal fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (page: In
 internal fun plainArabic(s: String): String = s.trim()
     .filterNot { it in '\u064B'..'\u065F' || it == '\u0670' || it == 'ـ' }
     .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ٱ', 'ا').replace('ة', 'ه').replace('ى', 'ي')
+
+/** خط أرقام الآيات والصفحات (أميري، رخصة OFL) */
+internal val DigitFont = FontFamily(Font(R.font.amiri_digits))
