@@ -44,6 +44,8 @@ class MushafStyle(
     val headerFill: Color,
     val headerText: Color,
     val marker: AyahMarker,
+    /** مربع اسم السورة فيه ترتيبها وعدد آياتها */
+    val headerInfo: Boolean = false,
 ) {
     companion object {
         private val Gold = Color(0xFFB59F5B)
@@ -51,7 +53,8 @@ class MushafStyle(
         val GREEN = MushafStyle(1, "أخضر مذهّب", 2, Color(0xFF1F6B4F), Color(0xFFC9A44C), Color(0xFFDDEBD9), Color(0xFF14523C), AyahMarker.PRINT)
         val BLUE = MushafStyle(2, "أزرق مذهّب", 0, Color(0xFF1F4E79), Color(0xFFC9A44C), Color(0xFFDCE8F2), Color(0xFF1F4E79), AyahMarker.CIRCLE)
         val BROWN = MushafStyle(3, "بني تراثي", 1, Color(0xFF7A4B2A), Color(0xFFC79A4A), Color(0xFFEFDDBB), Color(0xFF6A3D20), AyahMarker.STAR)
-        val ALL = listOf(PLAIN, GREEN, BLUE, BROWN)
+        val PURPLE = MushafStyle(4, "بنفسجي", 1, Color(0xFF6B4A78), Color(0xFFBFA6C9), Color(0xFFEBE0EE), Color(0xFF4E3160), AyahMarker.PRINT, headerInfo = true)
+        val ALL = listOf(PLAIN, GREEN, PURPLE, BLUE, BROWN)
         fun of(id: Int) = ALL.firstOrNull { it.id == id } ?: PLAIN
     }
 }
@@ -133,8 +136,8 @@ internal fun StylePicker(vm: AppViewModel, onDone: () -> Unit, download: () -> U
         Surface(Modifier.fillMaxSize().testTag("stylePicker"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(vertical = if (full) 0.dp else 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!full) {
-                    Text("تحب المصحف بأنهي شكل؟", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("قلّب الصفحات، ودوس على الصفحة تكبّرها.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("تحب المصحف بأنهي شكل؟", "بأي شكل تحب المصحف؟"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("قلّب الصفحات، ودوس على الصفحة تكبّرها.", "قلّب الصفحات، واضغط على الصفحة لتكبيرها."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                 }
                 HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().background(Paper)) { i ->
@@ -162,7 +165,7 @@ internal fun StylePicker(vm: AppViewModel, onDone: () -> Unit, download: () -> U
                             }
                         }
                     }
-                    Button(onClick = onDone, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("تمام، الشكل ده") }
+                    Button(onClick = onDone, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text(tr("تمام، الشكل ده", "اعتمد هذا الشكل")) }
                 }
             }
         }

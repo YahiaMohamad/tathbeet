@@ -63,7 +63,7 @@ internal fun DashboardTab(vm: AppViewModel, state: ProfileState, modifier: Modif
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatCard("أخطاء قائمة", active.toArabicDigits(), Modifier.weight(1f))
-                        StatCard("اتصحّحت", resolved.toArabicDigits(), Modifier.weight(1f), Good)
+                        StatCard(tr("اتصحّحت", "مُصحَّحة"), resolved.toArabicDigits(), Modifier.weight(1f), Good)
                         StatCard("نسبة التصحيح", "٪${fixRate.toArabicDigits()}", Modifier.weight(1f), Good)
                     }
                     Spacer(Modifier.height(8.dp))
@@ -94,12 +94,12 @@ internal fun DashboardTab(vm: AppViewModel, state: ProfileState, modifier: Modif
                                 Text("${(a + r).toArabicDigits()}", Modifier.width(36.dp), fontSize = 12.sp)
                             }
                         }
-                        Text("اللون الفاتح: اللي اتصحّح منها", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("اللون الفاتح: اللي اتصحّح منها", "اللون الفاتح: ما صُحِّح منها"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
                 item { Section("الجلسات") }
-                if (sorted.isEmpty()) item { Text("لسه مفيش جلسات", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (sorted.isEmpty()) item { Text(tr("لسه مفيش جلسات", "لا توجد جلسات بعد"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(sorted, key = { it.id }) { s ->
                     val pagesText = if (s.pages.isEmpty()) "" else {
                         val a = s.pages.min(); val b = s.pages.max()
@@ -121,8 +121,8 @@ internal fun DashboardTab(vm: AppViewModel, state: ProfileState, modifier: Modif
                     }
                 }
 
-                item { Section("السور (الأكتر أخطاء في الصفحة الأول)") }
-                if (surahStats.isEmpty()) item { Text("لسه مفيش أخطاء", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Section(tr("السور (الأكتر أخطاء في الصفحة الأول)", "السور (الأكثر أخطاءً في الصفحة أولًا)")) }
+                if (surahStats.isEmpty()) item { Text(tr("لسه مفيش أخطاء", "لا توجد أخطاء بعد"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(surahStats, key = { "s${it.surah}" }) { st ->
                     val max = surahStats.first().perPage.coerceAtLeast(0.01)
                     Column(Modifier.padding(vertical = 5.dp)) {
@@ -134,7 +134,7 @@ internal fun DashboardTab(vm: AppViewModel, state: ProfileState, modifier: Modif
                             Box(Modifier.fillMaxHeight().fillMaxWidth((st.perPage / max).toFloat()).background(DashAccent.copy(alpha = 0.7f)))
                         }
                         Text(
-                            "قائمة: ${st.active.toArabicDigits()} • اتصحّحت: ${st.resolved.toArabicDigits()}",
+                            tr("قائمة: ${st.active.toArabicDigits()} • اتصحّحت: ${st.resolved.toArabicDigits()}", "قائمة: ${st.active.toArabicDigits()} • مُصحَّحة: ${st.resolved.toArabicDigits()}"),
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

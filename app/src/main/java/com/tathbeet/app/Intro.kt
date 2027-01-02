@@ -85,19 +85,19 @@ internal fun LoginGate(busy: Boolean, error: String?, onSignIn: () -> Unit, onSk
                 Text(SLOGAN, fontSize = 15.sp, color = Green)
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "سجّل دخول بجوجل عشان الشيخ يرتبط بطلابه، وأخطاءك تبقى معاك على أي موبايل. ولو اشتكيت من حاجة أو طلبت ميزة نقدر نوصلك على طول. ولو مش عايز، عادي، تقدر تبلّغنا من غير ما نعرف انت مين.",
+                    tr("سجّل دخول بجوجل عشان الشيخ يرتبط بطلابه، وأخطاءك تبقى معاك على أي موبايل. ولو اشتكيت من حاجة أو طلبت ميزة نقدر نوصلك على طول. ولو مش عايز، عادي، تقدر تبلّغنا من غير ما نعرف انت مين.", "سجّل الدخول بجوجل ليرتبط الشيخ بطلابه، وتبقى أخطاؤك معك على أي هاتف. وإن أبلغت عن مشكلة أو طلبت ميزة استطعنا الوصول إليك. وإن لم ترغب فلا بأس، يمكنك مراسلتنا دون أن نعرف من أنت."),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(28.dp))
                 Button(onClick = onSignIn, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (busy) "بندخّلك…" else "ادخل بحساب جوجل")
+                    Text(if (busy) tr("بندخّلك…", "جارٍ الدخول…") else "ادخل بحساب جوجل")
                 }
                 if (error != null) {
                     Spacer(Modifier.height(16.dp))
                     Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
                 Spacer(Modifier.height(24.dp))
-                TextButton(onClick = onSkip) { Text("تخطّي (مصحفي بس)", fontSize = 13.sp) }
+                TextButton(onClick = onSkip) { Text(tr("تخطّي (مصحفي بس)", "تخطَّ (مصحفي فقط)"), fontSize = 13.sp) }
             }
         }
     }
@@ -107,16 +107,16 @@ internal fun LoginGate(busy: Boolean, error: String?, onSignIn: () -> Unit, onSk
 internal fun RoleDialog(onChoose: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = { onChoose(0) },
-        title = { Text("هتستخدم التطبيق إزاي؟") },
+        title = { Text(tr("هتستخدم التطبيق إزاي؟", "كيف ستستخدم التطبيق؟")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("تقدر تغيّر ده في أي وقت من تاب «الشيخ والطلاب».", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("تقدر تغيّر ده في أي وقت من تاب «الشيخ والطلاب».", "يمكنك تغيير ذلك في أي وقت من قسم «الشيخ والطلاب»."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = { onChoose(1) }, modifier = Modifier.fillMaxWidth()) { Text("أحفظ عند شيخ") }
-                OutlinedButton(onClick = { onChoose(2) }, modifier = Modifier.fillMaxWidth()) { Text("بحفّظ طلاب") }
-                OutlinedButton(onClick = { onChoose(3) }, modifier = Modifier.fillMaxWidth()) { Text("الاتنين") }
+                OutlinedButton(onClick = { onChoose(2) }, modifier = Modifier.fillMaxWidth()) { Text(tr("بحفّظ طلاب", "أُحفِّظ طلابًا")) }
+                OutlinedButton(onClick = { onChoose(3) }, modifier = Modifier.fillMaxWidth()) { Text(tr("الاتنين", "كلاهما")) }
             }
         },
-        confirmButton = { TextButton(onClick = { onChoose(0) }) { Text("بعدين") } },
+        confirmButton = { TextButton(onClick = { onChoose(0) }) { Text(tr("بعدين", "لاحقًا")) } },
     )
 }
 
@@ -166,17 +166,17 @@ private fun PersonBadge(label: String, color: Color) {
 
 @Composable
 internal fun Onboarding(onDone: () -> Unit) {
-    val slides = remember {
+    val slides = remember(Lang.formal) {
         listOf(
             IntroSlide(
                 "تثبيت",
-                "بيساعدك تراجع حفظك وتثبّته على مصحف المدينة، صفحة صفحة وكلمة كلمة.",
-                listOf("حد يسمّع لك أو انت تسمّع لغيرك", "الغلط بيتسجّل على الكلمة نفسها", "ترجع له وتراجعه لحد ما يثبت"),
+                tr("بيساعدك تراجع حفظك وتثبّته على مصحف المدينة، صفحة صفحة وكلمة كلمة.", "يساعدك على مراجعة حفظك وتثبيته على مصحف المدينة، صفحة صفحة وكلمة كلمة."),
+                listOf(tr("حد يسمّع لك أو انت تسمّع لغيرك", "يسمع لك غيرك أو تسمع أنت لغيرك"), tr("الغلط بيتسجّل على الكلمة نفسها", "يُسجَّل الخطأ على الكلمة نفسها"), tr("ترجع له وتراجعه لحد ما يثبت", "ترجع إليه وتراجعه حتى يثبت")),
             ) { IntroCircle { MiniMushaf() } },
             IntroSlide(
                 "سجّل الخطأ بلمسة",
-                "وانت بتسمع، علّم على الكلمة اللي غلط فيها واختار نوع الخطأ.",
-                listOf("دوس مطوّلًا على الكلمة", "اسحب على كذا كلمة، وتتحسب خطأ واحد", "لما تصحّح الخطأ بيختفي من المصحف ويتحسب في الإحصائيات"),
+                tr("وانت بتسمع، علّم على الكلمة اللي غلط فيها واختار نوع الخطأ.", "أثناء السماع، علّم على الكلمة التي أخطأ فيها واختر نوع الخطأ."),
+                listOf(tr("دوس مطوّلًا على الكلمة", "اضغط مطوّلًا على الكلمة"), tr("اسحب على كذا كلمة، وتتحسب خطأ واحد", "اسحب على عدة كلمات لتُحسب خطأً واحدًا"), tr("لما تصحّح الخطأ بيختفي من المصحف ويتحسب في الإحصائيات", "عند تصحيح الخطأ يختفي من المصحف ويُحتسب في الإحصاءات")),
             ) {
                 IntroCircle {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -189,7 +189,7 @@ internal fun Onboarding(onDone: () -> Unit) {
             },
             IntroSlide(
                 "أنواع الأخطاء بألوان ثابتة",
-                "كل نوع ليه لون ثابت، فتعرف الخطأ من نظرة.",
+                tr("كل نوع ليه لون ثابت، فتعرف الخطأ من نظرة.", "لكل نوع لون ثابت، فتعرف الخطأ بنظرة."),
                 MistakeType.entries.map { it.label },
             ) {
                 IntroCircle {
@@ -202,8 +202,8 @@ internal fun Onboarding(onDone: () -> Unit) {
             },
             IntroSlide(
                 "اربط الطالب بشيخه",
-                "الطالب يبعت طلب لشيخه بإيميل جوجل، والشيخ يقبل أو يرفض.",
-                listOf("بعد القبول الشيخ يشوف أخطاء الطالب ويتابع تقدّمه", "الأخطاء اللي الطالب يسجّلها لنفسه بتظهر لشيخه كمان", "الشيخ يقدر يحذف أي خطأ أو يصحّحه", "التطبيق شغال من غير حساب كمان لمصحفك انت"),
+                tr("الطالب يبعت طلب لشيخه بإيميل جوجل، والشيخ يقبل أو يرفض.", "يرسل الطالب طلبًا إلى شيخه ببريد جوجل، والشيخ يقبل أو يرفض."),
+                listOf(tr("بعد القبول الشيخ يشوف أخطاء الطالب ويتابع تقدّمه", "بعد القبول يرى الشيخ أخطاء الطالب ويتابع تقدّمه"), tr("الأخطاء اللي الطالب يسجّلها لنفسه بتظهر لشيخه كمان", "الأخطاء التي يسجّلها الطالب لنفسه تظهر لشيخه أيضًا"), tr("الشيخ يقدر يحذف أي خطأ أو يصحّحه", "يستطيع الشيخ حذف أي خطأ أو تصحيحه"), tr("التطبيق شغال من غير حساب كمان لمصحفك انت", "يعمل التطبيق من دون حساب أيضًا لمصحفك أنت")),
             ) {
                 IntroCircle {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

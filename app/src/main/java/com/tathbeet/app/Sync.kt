@@ -66,7 +66,7 @@ class Sync(context: Context) {
     // ---------- الهوية ----------
     /** يرجع null عند النجاح، أو رسالة الخطأ المناسبة */
     suspend fun signInWithGoogle(activity: Context): String? {
-        if (!googleReady) return "الدخول بجوجل لسه مش شغال في الإصدار ده"
+        if (!googleReady) return tr("الدخول بجوجل لسه مش شغال في الإصدار ده", "الدخول بجوجل غير متاح في هذا الإصدار")
         val manager = CredentialManager.create(activity)
         suspend fun attempt(option: CredentialOption): androidx.credentials.Credential =
             manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build()).credential
@@ -84,15 +84,15 @@ class Sync(context: Context) {
                 val g = GoogleIdTokenCredential.createFrom(cred.data)
                 auth.signInWithCredential(GoogleAuthProvider.getCredential(g.idToken, null)).await()
                 null
-            } else "معرفناش ندخل بالحساب ده"
+            } else tr("معرفناش ندخل بالحساب ده", "تعذّر الدخول بهذا الحساب")
         } catch (e: GetCredentialCancellationException) {
-            "لغيت تسجيل الدخول"
+            tr("لغيت تسجيل الدخول", "ألغيت تسجيل الدخول")
         } catch (e: NoCredentialException) {
             Log.e(TAG, "no credential", e)
-            "الموبايل مش لاقي حساب جوجل ينفع. حدّث «خدمات Google Play» وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
+            tr("الموبايل مش لاقي حساب جوجل ينفع. حدّث «خدمات Google Play» وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})", "لم يجد الهاتف حساب جوجل مناسبًا. حدّث «خدمات Google Play» وأعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})")
         } catch (e: Exception) {
             Log.e(TAG, "google sign-in failed", e)
-            "تسجيل الدخول منفعش، اتأكد من النت وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})"
+            tr("تسجيل الدخول منفعش، اتأكد من النت وجرّب تاني\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})", "تعذّر تسجيل الدخول، تأكّد من الإنترنت وأعد المحاولة\n(${e.javaClass.simpleName}: ${e.message?.take(120).orEmpty()})")
         }
     }
 

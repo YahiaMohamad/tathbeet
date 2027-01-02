@@ -42,14 +42,14 @@ internal fun SettingsPage(
     val ctx = LocalContext.current
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TopCard(Icons.Outlined.ChatBubbleOutline, "ابعت رأيك", onFeedback, Modifier.weight(1f).fillMaxHeight())
+            TopCard(Icons.Outlined.ChatBubbleOutline, tr("ابعت رأيك", "أرسل رأيك"), onFeedback, Modifier.weight(1f).fillMaxHeight())
             TopCard(Icons.Outlined.Apps, "تطبيقاتنا", onApps, Modifier.weight(1f).fillMaxHeight())
         }
 
         SettingsSection("المصحف")
         // بيظهر بس لحد ما التحميل التلقائي يخلص
         if (vm.downloadedPages < QuranRepository.PAGE_COUNT) {
-            Text("المصحف بينزل لوحده: ${vm.downloadedPages.toArabicDigits()} من ${QuranRepository.PAGE_COUNT.toArabicDigits()}")
+            Text(tr("المصحف بينزل لوحده: ${vm.downloadedPages.toArabicDigits()} من ${QuranRepository.PAGE_COUNT.toArabicDigits()}", "يُنزَّل المصحف تلقائيًا: ${vm.downloadedPages.toArabicDigits()} من ${QuranRepository.PAGE_COUNT.toArabicDigits()}"))
             if (vm.downloadProblem.isNotEmpty() && !vm.downloading) Text(vm.downloadProblem, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
         }
@@ -63,16 +63,25 @@ internal fun SettingsPage(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text("هيئة الكتاب")
-                Text("كعب الصفحة وحوافها وانت عارض صفحة واحدة، عشان تعرف هي يمين ولا شمال.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("كعب الصفحة وحوافها وانت عارض صفحة واحدة، عشان تعرف هي يمين ولا شمال.", "كعب الصفحة وحوافها عند عرض صفحة واحدة، لتعرف أهي يمنى أم يسرى."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = vm.bookEdges, onCheckedChange = { vm.chooseBookEdges(it) })
         }
 
         SettingsSection("المظهر")
         CappedFont(1.2f) { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("زي الموبايل", "فاتح", "غامق").forEachIndexed { i, label ->
+            listOf(tr("زي الموبايل", "حسب الهاتف"), "فاتح", "غامق").forEachIndexed { i, label ->
                 SegmentedButton(selected = vm.themeMode == i, onClick = { vm.chooseTheme(i) }, shape = SegmentedButtonDefaults.itemShape(i, 3), icon = {}) {
                     Text(label, fontSize = 13.sp, textAlign = TextAlign.Center)
+                }
+            }
+        } }
+
+        SettingsSection("طريقة الكلام")
+        CappedFont(1.2f) { SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("عامية", "فصحى").forEachIndexed { i, label ->
+                SegmentedButton(selected = Lang.formal == (i == 1), onClick = { vm.chooseFormal(i == 1) }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) {
+                    Text(label, fontSize = 13.sp)
                 }
             }
         } }
@@ -83,20 +92,20 @@ internal fun SettingsPage(
             OutlinedButton(onClick = { vm.signOut(ctx) }) { Text("اخرج من الحساب") }
         } else {
             Button(onClick = { vm.signIn(ctx) }, enabled = vm.sync.googleReady && !vm.signingIn) {
-                Text(if (vm.signingIn) "بندخّلك…" else "ادخل بحساب جوجل")
+                Text(if (vm.signingIn) tr("بندخّلك…", "جارٍ الدخول…") else "ادخل بحساب جوجل")
             }
-            Text("الشيخ يرتبط بطلابه، وأخطاءك تبقى معاك على أي موبايل.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("الشيخ يرتبط بطلابه، وأخطاءك تبقى معاك على أي موبايل.", "يرتبط الشيخ بطلابه، وتبقى أخطاؤك معك على أي هاتف."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             vm.signInError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         }
 
         SettingsSection("التطبيق")
-        NavRow(Icons.Outlined.SystemUpdate, if (vm.checkingUpdate) "بنشوف…" else "شوف لو فيه تحديث",
+        NavRow(Icons.Outlined.SystemUpdate, if (vm.checkingUpdate) tr("بنشوف…", "جارٍ التحقق…") else tr("شوف لو فيه تحديث", "ابحث عن تحديث"),
             "الإصدار ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", arrow = false) { vm.checkUpdate(manual = true) }
         NavRow(Icons.Outlined.School, "اشرح لي التطبيق", null, onClick = onIntro)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text("النسخ التجريبية")
-                Text("تحديثات بتوصلك قبل الناس، وممكن يكون فيها مشاكل.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("تحديثات بتوصلك قبل الناس، وممكن يكون فيها مشاكل.", "تحديثات تصلك قبل غيرك، وقد تحتوي على مشكلات."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = vm.beta, onCheckedChange = { vm.chooseBeta(it) }, modifier = Modifier.testTag("beta"))
         }

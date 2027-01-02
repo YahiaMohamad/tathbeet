@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal const val FEEDBACK_LABEL = "ابعت رأيك أو مشكلة"
+internal val FEEDBACK_LABEL: String get() = tr("ابعت رأيك أو مشكلة", "أرسل رأيك أو مشكلة")
 internal const val SETTINGS_LABEL = "الإعدادات"
 
 /** 💬 ثم ⚙️ (الأخير دايمًا) في آخر الشريط */

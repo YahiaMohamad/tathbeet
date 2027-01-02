@@ -27,9 +27,9 @@ class UiTest {
     // صفحات وخطوط المصحف بتتحط من برّه (TATHBEET_DATA) عشان اللقطات
     private val data = File(System.getProperty("tathbeet.data").orEmpty().ifEmpty { "none" })
 
-    private fun start(theme: Int = 1, mistakes: Boolean = true): AppViewModel {
+    private fun start(theme: Int = 1, mistakes: Boolean = true, page: Int = 3): AppViewModel {
         app.getSharedPreferences("app", Context.MODE_PRIVATE).edit()
-            .putBoolean("onboarded", true).putBoolean("mushafGate", false).putBoolean("styleAsked", true).putInt("page", 3).putInt("themeMode", theme).commit()
+            .putBoolean("onboarded", true).putBoolean("mushafGate", false).putBoolean("styleAsked", true).putBoolean("formal", false).putInt("page", page).putInt("themeMode", theme).commit()
         File(app.filesDir, "profiles.json").delete()
         if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
         val vm = AppViewModel(app)
@@ -139,6 +139,53 @@ class UiTest {
         shot("19-style-picker")
         rule.onNodeWithText("تمام، الشكل ده").performClick()
         assertEquals(false, vm.askStyle)
+    }
+
+    @Test fun newInstallPicksRegister() {
+        app.getSharedPreferences("app", Context.MODE_PRIVATE).edit().clear().putBoolean("mushafGate", false).commit()
+        File(app.filesDir, "profiles.json").delete()
+        val vm = AppViewModel(app)
+        assertTrue(vm.askRegister)
+        rule.setContent { AppRoot(vm) }
+        settle()
+        rule.onNodeWithText("تحب نكلّمك إزاي؟").assertExists()
+        shot("21-register")
+        rule.onNodeWithText("عربية فصحى").performClick(); settle()
+        assertTrue(Lang.formal)
+        assertEquals(false, vm.askRegister)
+        shot("22-intro-formal")
+        Lang.formal = false
+    }
+
+    @Test fun formalSettings() {
+        val vm = start()
+        rule.runOnUiThread { vm.chooseFormal(true) }; settle()
+        rule.onNodeWithTag("settings").performClick(); settle()
+        rule.onNodeWithText("أرسل رأيك").assertExists()
+        shot("23-settings-formal")
+        rule.onNodeWithText("عامية").performScrollTo().performClick(); settle()
+        assertEquals(false, Lang.formal)
+    }
+
+    /** صفحة ٣٧٦: آخر الشعراء ومربع سورة النمل */
+    @Test fun purpleHeader() {
+        val vm = start(mistakes = false, page = 376)
+        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.PURPLE.id) }; settle()
+        shot("24-page-376")
+        rule.runOnUiThread { vm.chooseMushafStyle(0) }
+    }
+
+    @Test fun smartSearchJumps() {
+        val vm = start(mistakes = false)
+        rule.onNodeWithContentDescription("دوّر على سورة أو صفحة").performClick(); settle()
+        rule.onNodeWithTag("search").performTextInput("الربع ٣٤"); settle()
+        shot("25-search-rub")
+        rule.onNodeWithTag("search").performTextReplacement("البقرة ٦"); settle()
+        shot("26-search-ayah")
+        rule.onAllNodesWithTag("hit").onFirst().performClick()
+        rule.waitForIdle()
+        assertEquals(3, vm.currentPage)
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/27-found-ayah.png")
     }
 
     @Test fun splash() {

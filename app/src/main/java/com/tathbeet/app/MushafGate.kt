@@ -39,10 +39,10 @@ internal fun MushafGate(vm: AppViewModel, download: () -> Unit = vm::downloadMus
         }
         Surface(Modifier.fillMaxSize().testTag("mushafGate"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("بننزّل المصحف", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(tr("بننزّل المصحف", "ننزّل المصحف"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "مرة واحدة بس، حوالي ${MUSHAF_MB.toArabicDigits()} ميجا. بعدها المصحف يشتغل من غير نت.",
+                    tr("مرة واحدة بس، حوالي ${MUSHAF_MB.toArabicDigits()} ميجا. بعدها المصحف يشتغل من غير نت.", "مرة واحدة فقط، نحو ${MUSHAF_MB.toArabicDigits()} ميجابايت. بعدها يعمل المصحف دون إنترنت."),
                     textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(24.dp))
@@ -53,7 +53,7 @@ internal fun MushafGate(vm: AppViewModel, download: () -> Unit = vm::downloadMus
                     Spacer(Modifier.height(16.dp))
                     Text(vm.downloadProblem, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = download) { Text("جرّب تاني") }
+                    Button(onClick = download) { Text(tr("جرّب تاني", "أعد المحاولة")) }
                 }
             }
         }

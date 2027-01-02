@@ -66,8 +66,8 @@ class InstallReceiver : BroadcastReceiver() {
                 SelfInstall.listener?.invoke(null)
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
-            PackageInstaller.STATUS_FAILURE_ABORTED -> SelfInstall.listener?.invoke("التحديث اتلغى")
-            else -> SelfInstall.listener?.invoke("التحديث ماكملش. جرّب تاني")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> SelfInstall.listener?.invoke(tr("التحديث اتلغى", "أُلغي التحديث"))
+            else -> SelfInstall.listener?.invoke(tr("التحديث ماكملش. جرّب تاني", "لم يكتمل التحديث. أعد المحاولة"))
         }
     }
 }

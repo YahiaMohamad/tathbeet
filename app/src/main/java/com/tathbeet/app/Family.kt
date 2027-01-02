@@ -183,7 +183,7 @@ internal fun FamilyTail(onOpenCard: (String) -> Unit) {
 
 @Composable
 private fun TailIcon(app: FamilyApp, installed: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val label = app.name + if (installed) "، متثبّت، دوس تفتحه" else "، مش متثبّت، دوس تشوفه"
+    val label = app.name + if (installed) tr("، متثبّت، دوس تفتحه", "، مثبَّت، اضغط لفتحه") else tr("، مش متثبّت، دوس تشوفه", "، غير مثبَّت، اضغط لعرضه")
     Column(
         modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = label }.testTag("tail_" + app.id).padding(vertical = 6.dp),
@@ -241,7 +241,7 @@ private fun AppCard(app: FamilyApp, latest: FamilyVersion?, resumed: Int) {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
             }
             if (FamilyDownloads.failed[app.id] == true && state != CardState.OPEN) {
-                Text("التنزيل ماكملش. جرّب تاني", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                Text(tr("التنزيل ماكملش. جرّب تاني", "لم يكتمل التنزيل. أعد المحاولة"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }
             Button(
                 enabled = progress == null,

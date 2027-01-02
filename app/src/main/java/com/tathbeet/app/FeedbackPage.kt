@@ -74,42 +74,42 @@ internal fun FeedbackPage(vm: AppViewModel, onSent: () -> Unit, modifier: Modifi
         }
         OutlinedTextField(
             text, { text = it.take(4000) }, Modifier.fillMaxWidth(), minLines = 5,
-            placeholder = { Text(if (type == "problem") "إيه اللي حصل؟" else "نفسك في إيه؟") },
+            placeholder = { Text(if (type == "problem") tr("إيه اللي حصل؟", "ما الذي حدث؟") else tr("نفسك في إيه؟", "ماذا تقترح؟")) },
         )
         picture?.let { (bitmap, _) ->
             Box {
                 Image(bitmap.asImageBitmap(), "صورة الشاشة", Modifier.heightIn(max = 260.dp))
                 FilledTonalIconButton(onClick = { picture = null }, modifier = Modifier.align(Alignment.TopStart)) {
-                    Icon(Icons.Default.Close, "شيل الصورة")
+                    Icon(Icons.Default.Close, tr("شيل الصورة", "أزل الصورة"))
                 }
             }
         }
         if (picture == null) {
             vm.feedbackShot?.let { shot ->
                 OutlinedButton(onClick = { scope.launch { picture = withContext(Dispatchers.IO) { encode(shot) } } }, modifier = Modifier.fillMaxWidth()) {
-                    Text("ضيف صورة الشاشة اللي كنت فيها")
+                    Text(tr("ضيف صورة الشاشة اللي كنت فيها", "أضف صورة الشاشة التي كنت فيها"))
                 }
             }
-            TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("أو صورة من الموبايل") }
+            TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text(tr("أو صورة من الموبايل", "أو صورة من الهاتف")) }
         }
         if (accountEmail.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(withEmail, { withEmail = it })
-                Text("ابعتها بإيميلي ($accountEmail) عشان تردّوا عليا", fontSize = 13.sp)
+                Text(tr("ابعتها بإيميلي ($accountEmail) عشان تردّوا عليا", "أرسلها ببريدي ($accountEmail) لتردّوا عليّ"), fontSize = 13.sp)
             }
-            if (!withEmail) Text("من غير العلامة هتوصلنا من غير ما نعرف انت مين.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!withEmail) Text(tr("من غير العلامة هتوصلنا من غير ما نعرف انت مين.", "من دون العلامة ستصلنا دون أن نعرف من أنت."), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             OutlinedTextField(
                 typedEmail, { typedEmail = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("إيميلك لو عايز نرد (اختياري)") },
+                label = { Text(tr("إيميلك لو عايز نرد (اختياري)", "بريدك إن أردت الرد (اختياري)")) },
             )
         }
         Button(enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
             val email = if (accountEmail.isEmpty()) typedEmail.trim() else if (withEmail) accountEmail else ""
             Insider.feedback(type, text.trim(), email, picture?.second.orEmpty())
             vm.feedbackShot = null
-            vm.message = "وصلنا، شكرًا"
+            vm.message = tr("وصلنا، شكرًا", "وصلتنا، شكرًا لك")
             onSent()
-        }) { Text("ابعت") }
+        }) { Text(tr("ابعت", "أرسل")) }
     }
 }

@@ -59,7 +59,7 @@ class CloudSelf(
         tried.clear()
         listener = sync.listenSelf(
             onDocs = { docs, fromServer -> onRemote(docs, fromServer) },
-            onFail = { listener = null; onError("أخطاءك لسه ماوصلتش لحسابك. افتح التطبيق تاني بعد شوية.") },
+            onFail = { listener = null; onError(tr("أخطاءك لسه ماوصلتش لحسابك. افتح التطبيق تاني بعد شوية.", "لم تصل أخطاؤك إلى حسابك بعد. أعد فتح التطبيق بعد قليل.")) },
         )
     }
 

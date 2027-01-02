@@ -50,11 +50,11 @@ internal fun MistakesTab(vm: AppViewModel, state: ProfileState, onGo: (Int) -> U
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "خيارات الأخطاء") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("ابعت ملف الأخطاء") },
+                    DropdownMenuItem(text = { Text(tr("ابعت ملف الأخطاء", "أرسل ملف الأخطاء")) },
                         onClick = { menu = false; vm.exportIntent()?.let { ctx.startActivity(it) } })
-                    DropdownMenuItem(text = { Text("هات أخطاء من ملف") },
+                    DropdownMenuItem(text = { Text(tr("هات أخطاء من ملف", "استورد أخطاء من ملف")) },
                         onClick = { menu = false; importLauncher.launch(arrayOf("*/*")) })
-                    DropdownMenuItem(text = { Text("امسح كل الأخطاء", color = MaterialTheme.colorScheme.error) },
+                    DropdownMenuItem(text = { Text(tr("امسح كل الأخطاء", "احذف كل الأخطاء"), color = MaterialTheme.colorScheme.error) },
                         onClick = { menu = false; confirmClear = true })
                 }
             }
@@ -74,7 +74,7 @@ internal fun MistakesTab(vm: AppViewModel, state: ProfileState, onGo: (Int) -> U
             LazyColumn(Modifier.fillMaxSize()) {
                 if (shown.isEmpty()) item {
                     Text(
-                        if (mistakes.isEmpty()) "مفيش أخطاء. دوس مطوّلًا على كلمة في المصحف عشان تسجّل خطأ." else "مفيش أخطاء من النوع ده.",
+                        if (mistakes.isEmpty()) tr("مفيش أخطاء. دوس مطوّلًا على كلمة في المصحف عشان تسجّل خطأ.", "لا توجد أخطاء. اضغط مطوّلًا على كلمة في المصحف لتسجيل خطأ.") else tr("مفيش أخطاء من النوع ده.", "لا توجد أخطاء من هذا النوع."),
                         Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -97,9 +97,9 @@ internal fun MistakesTab(vm: AppViewModel, state: ProfileState, onGo: (Int) -> U
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
-        title = { Text("امسح كل أخطاء «${vm.profileLabel(state)}»؟") },
-        text = { Text((if (vm.selfSynced) "هتتمسح من حسابك ومن أجهزتك التانية كمان. " else "") + "مش هترجع غير من ملف انت باعته لنفسك قبل كده.") },
-        confirmButton = { TextButton(onClick = { vm.clearCurrent(); confirmClear = false }) { Text("امسح", color = MaterialTheme.colorScheme.error) } },
+        title = { Text(tr("امسح كل أخطاء «${vm.profileLabel(state)}»؟", "أتحذف كل أخطاء «${vm.profileLabel(state)}»؟")) },
+        text = { Text((if (vm.selfSynced) tr("هتتمسح من حسابك ومن أجهزتك التانية كمان. ", "ستُحذف من حسابك ومن أجهزتك الأخرى أيضًا. ") else "") + tr("مش هترجع غير من ملف انت باعته لنفسك قبل كده.", "لن تعود إلا من ملف سبق أن أرسلته إلى نفسك.")) },
+        confirmButton = { TextButton(onClick = { vm.clearCurrent(); confirmClear = false }) { Text(tr("امسح", "احذف"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("إلغاء") } },
     )
 }

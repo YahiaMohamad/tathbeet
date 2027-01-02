@@ -2,6 +2,7 @@
 
 package com.tathbeet.app
 
+import androidx.compose.foundation.background
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -147,7 +148,8 @@ private fun MainScreen(vm: AppViewModel) {
     if (pickStyle) StylePicker(vm, onDone = { vm.styleChosen(); choosingStyle = false })
 
     // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
-    if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
+    if (showIntro && vm.askRegister) RegisterPicker(vm::chooseFormal)
+    else if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
     if (needLogin) LoginGate(
         busy = vm.signingIn, error = vm.signInError,
         onSignIn = { vm.signIn(ctx) },
@@ -181,8 +183,15 @@ private fun Tabs(
     val hidden = bare && tab == Tab.MUSHAF
     val ctx = LocalContext.current
     val tabState = rememberSaveableStateHolder()
-    Row(Modifier.fillMaxSize()) {
-        if (wide) Keep(hidden, { bare = false }) { NavigationRail {
+    val onMushaf = tab == Tab.MUSHAF
+    if (onMushaf) FullScreen(hidden)
+    // في المصحف المساحات ثابتة حتى والأشرطة مخفية، وفي الباقي الافتراضي
+    val all = if (onMushaf) steadyBars() else ScaffoldDefaults.contentWindowInsets
+    val content = if (wide) all.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End) else all
+    Row(Modifier.fillMaxSize().background(if (hidden) Paper else MaterialTheme.colorScheme.background)) {
+        if (wide) Keep(hidden, { bare = false }) { NavigationRail(
+            windowInsets = all.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start),
+        ) {
             Tab.entries.forEach { t ->
                 NavigationRailItem(
                     selected = t == tab, onClick = { onTab(t) },
@@ -194,16 +203,19 @@ private fun Tabs(
         } }
         Scaffold(
             modifier = Modifier.weight(1f),
+            containerColor = if (hidden) Paper else MaterialTheme.colorScheme.background,
+            contentWindowInsets = content,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 Keep(hidden, { bare = false }) { CappedFont(1.15f) {
                     TopAppBar(
+                        windowInsets = content.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         title = {
                             if (tab == Tab.MUSHAF) MushafTitle(vm, state) { onIndex(true) }
                             else Text(tab.label, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         },
                         actions = {
-                            if (tab == Tab.MUSHAF) IconButton(onClick = { onIndex(true) }) { Icon(Icons.Outlined.Search, "دوّر على سورة أو صفحة") }
+                            if (tab == Tab.MUSHAF) IconButton(onClick = { onIndex(true) }) { Icon(Icons.Outlined.Search, tr("دوّر على سورة أو صفحة", "ابحث عن سورة أو صفحة")) }
                             FeedbackAction(onFeedback)
                             SettingsAction(onSettings)
                         },
@@ -211,11 +223,13 @@ private fun Tabs(
                 } }
             },
             bottomBar = {
-                Keep(hidden, { bare = false }) { Column {
+                Keep(hidden, { bare = false }) { Column(if (wide) Modifier.windowInsetsPadding(content.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)) else Modifier) {
                     if (tab == Tab.MUSHAF) state.currentStudent?.let { st ->
                         SendBar(st, vm.sync.ready, vm.accountEmail.isNotEmpty(), onSend = { vm.sendNow() }, onSignIn = { vm.signIn(ctx) })
                     }
-                    if (!wide) CappedFont(1f) { NavigationBar {
+                    if (!wide) CappedFont(1f) { NavigationBar(
+                        windowInsets = content.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                    ) {
                         Tab.entries.forEach { t ->
                             NavigationBarItem(
                                 selected = t == tab, onClick = { onTab(t) },
@@ -281,13 +295,15 @@ private fun Mushaf(vm: AppViewModel, showIndex: Boolean, onIndex: (Boolean) -> U
     val haptic = LocalHapticFeedback.current
     var detailTarget by remember { mutableStateOf<Pair<Word, Int>?>(null) }
     var jumpTo by remember { mutableStateOf<Int?>(null) }
+    var found by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(found) { if (found != null) { delay(3500); found = null } }
 
     CompositionLocalProvider(LocalContentColor provides Ink) {
         BoxWithConstraints(modifier.then(Modifier)) {
             // الجهاز اللوحي في الوضع الأفقي: صفحتان متجاورتان
             val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
             var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            CompositionLocalProvider(LocalSelected provides selectedKeys, LocalRegistry provides registry) {
+            CompositionLocalProvider(LocalSelected provides selectedKeys, LocalRegistry provides registry, LocalFound provides found) {
                 Surface(color = Paper, modifier = Modifier.fillMaxSize()) { CompositionLocalProvider(LocalMushafStyle provides MushafStyle.of(vm.mushafStyle)) {
                     Box(
                         Modifier.fillMaxSize()
@@ -368,7 +384,7 @@ private fun Mushaf(vm: AppViewModel, showIndex: Boolean, onIndex: (Boolean) -> U
             onAddAnother = { detailTarget = null; addTarget = listOf(w to p) },
         )
     }
-    if (showIndex) IndexSheet(vm, onDismiss = { onIndex(false) }, onGo = { onIndex(false); jumpTo = it })
+    if (showIndex) IndexSheet(vm, onDismiss = { onIndex(false) }, onGo = { p, ayah -> onIndex(false); jumpTo = p; found = ayah })
 }
 
 /** الأسئلة القصيرة: تحديث، حساب تاني، طلب انضمام، خروج */
@@ -378,14 +394,14 @@ private fun Dialogs(vm: AppViewModel, state: ProfileState, startupDone: Boolean)
     vm.accountQuestion?.let { q ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("أخطاء من حساب تاني") },
+            title = { Text(tr("أخطاء من حساب تاني", "أخطاء من حساب آخر")) },
             text = {
                 Text(
-                    "على الموبايل ده أخطاء (${q.count.toArabicDigits()}) بتاعة الحساب ${q.oldEmail}.\n" +
-                        "تضيفها للحساب ${q.newEmail}؟ لو قلت «لا» هتفضل محفوظة لصاحبها، وتظهر لما يدخل تاني.",
+                    tr("على الموبايل ده أخطاء (${q.count.toArabicDigits()}) بتاعة الحساب ${q.oldEmail}.\n", "على هذا الهاتف أخطاء (${q.count.toArabicDigits()}) تخص الحساب ${q.oldEmail}.\n") +
+                        tr("تضيفها للحساب ${q.newEmail}؟ لو قلت «لا» هتفضل محفوظة لصاحبها، وتظهر لما يدخل تاني.", "أتضيفها إلى الحساب ${q.newEmail}؟ إن اخترت «لا» بقيت محفوظة لصاحبها، وتظهر عند دخوله مجددًا."),
                 )
             },
-            confirmButton = { TextButton(onClick = { vm.answerAccountQuestion(true) }) { Text("ضيفها") } },
+            confirmButton = { TextButton(onClick = { vm.answerAccountQuestion(true) }) { Text(tr("ضيفها", "أضفها")) } },
             dismissButton = { TextButton(onClick = { vm.answerAccountQuestion(false) }) { Text("لا") } },
         )
     }
@@ -395,24 +411,24 @@ private fun Dialogs(vm: AppViewModel, state: ProfileState, startupDone: Boolean)
             title = { Text("تحديث جديد") },
             text = {
                 Text(
-                    "فيه إصدار أحدث (رقم ${r.build})" +
-                        if (r.size > 0) "، حجمه حوالي ${(r.size / 1_048_576).coerceAtLeast(1).toInt().toArabicDigits()} ميجا." else ".",
+                    tr("فيه إصدار أحدث (رقم ${r.build})", "يوجد إصدار أحدث (رقم ${r.build})") +
+                        if (r.size > 0) tr("، حجمه حوالي ${(r.size / 1_048_576).coerceAtLeast(1).toInt().toArabicDigits()} ميجا.", "، حجمه نحو ${(r.size / 1_048_576).coerceAtLeast(1).toInt().toArabicDigits()} ميجابايت.") else ".",
                 )
             },
-            confirmButton = { TextButton(onClick = { vm.startUpdate() }) { Text("حدّث دلوقتي") } },
-            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("بعدين") } },
+            confirmButton = { TextButton(onClick = { vm.startUpdate() }) { Text(tr("حدّث دلوقتي", "حدّث الآن")) } },
+            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text(tr("بعدين", "لاحقًا")) } },
         )
     }
     if (vm.installing) AlertDialog(
         onDismissRequest = {},
-        title = { Text("بيتحدّث دلوقتي") },
-        text = { Text("التطبيق هيتقفل. افتحه تاني بعد ثواني.") },
+        title = { Text(tr("بيتحدّث دلوقتي", "يجري التحديث الآن")) },
+        text = { Text(tr("التطبيق هيتقفل. افتحه تاني بعد ثواني.", "سيُغلق التطبيق. افتحه مجددًا بعد ثوانٍ.")) },
         confirmButton = {},
     )
     vm.updateProgress?.let { p ->
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("التحديث بينزل") },
+            title = { Text(tr("التحديث بينزل", "يجري تنزيل التحديث")) },
             text = {
                 Column {
                     LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
@@ -425,17 +441,17 @@ private fun Dialogs(vm: AppViewModel, state: ProfileState, startupDone: Boolean)
     }
     if (vm.unsentOnSignOut) AlertDialog(
         onDismissRequest = { vm.unsentOnSignOut = false },
-        title = { Text("لسه فيه حاجات ماوصلتش") },
-        text = { Text("فيه حاجات لسه ماوصلتش لحسابك. افتح النت دقيقة قبل ما تخرج.") },
-        confirmButton = { TextButton(onClick = { vm.unsentOnSignOut = false }) { Text("استنى") } },
-        dismissButton = { TextButton(onClick = { vm.signOut(ctx, anyway = true) }) { Text("اخرج برضه") } },
+        title = { Text(tr("لسه فيه حاجات ماوصلتش", "توجد بيانات لم تصل بعد")) },
+        text = { Text(tr("فيه حاجات لسه ماوصلتش لحسابك. افتح النت دقيقة قبل ما تخرج.", "بعض البيانات لم تصل إلى حسابك بعد. اتصل بالإنترنت دقيقة قبل الخروج.")) },
+        confirmButton = { TextButton(onClick = { vm.unsentOnSignOut = false }) { Text(tr("استنى", "انتظر")) } },
+        dismissButton = { TextButton(onClick = { vm.signOut(ctx, anyway = true) }) { Text(tr("اخرج برضه", "اخرج على أي حال")) } },
     )
     // طلب انضمام من طالب بانتظار قرار الشيخ
     val request = vm.requests.firstOrNull()
     if (request != null && state.roleChosen && state.teacher && startupDone) AlertDialog(
         onDismissRequest = {},
         title = { Text("طلب انضمام من ${request.studentName.ifBlank { request.studentEmail }}") },
-        text = { Text("الطالب ${request.studentName} (${request.studentEmail}) عايز يحفظ عندك. لو قبلت هيتعمل له ملف عندك، وتوصله أخطاءه وتقدّمه. تقبل؟") },
+        text = { Text(tr("الطالب ${request.studentName} (${request.studentEmail}) عايز يحفظ عندك. لو قبلت هيتعمل له ملف عندك، وتوصله أخطاءه وتقدّمه. تقبل؟", "يريد الطالب ${request.studentName} (${request.studentEmail}) أن يحفظ عندك. إن قبلت أُنشئ له ملف لديك، ووصلته أخطاؤه وتقدّمه. أتقبل؟")) },
         confirmButton = { TextButton(onClick = { vm.answerRequest(request, true) }) { Text("اقبل") } },
         dismissButton = { TextButton(onClick = { vm.answerRequest(request, false) }) { Text("ارفض") } },
     )

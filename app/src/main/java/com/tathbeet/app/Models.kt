@@ -27,15 +27,18 @@ data class Chapter(val id: Int, val name: String, val startPage: Int, val verses
  * أنواع الأخطاء وألوانها ثابتة لا تتغير، حتى يفهم الجميع الألوان نفسها.
  * لا تغيّر أسماء القيم لأنها تُكتب في ملف التصدير.
  */
-enum class MistakeType(val label: String, val hint: String, val color: Color) {
-    FORGOT_WORD("نسيان كلمة", "وقف ومفتكرش الكلمة", Color(0xFFE53935)),
-    SUBSTITUTED_WORD("إبدال كلمة", "قرا كلمة مكان كلمة؛ اكتب اللي قراه", Color(0xFFFB8C00)),
-    ADDED_WORD("زيادة كلمة", "زوّد كلمة مش في الآية؛ علّم على الكلمة اللي قبلها", Color(0xFF1E88E5)),
-    FORGOT_AYAH_START("نسيان بداية الآية", "سمع آخر الآية اللي قبلها ومعرفش يبدأ", Color(0xFF8E24AA)),
-    MISSED_WAQF("ترك الوقف اللازم", "موقفش عند الوقف اللازم", Color(0xFF43A047)),
-    TASHKEEL("خطأ في التشكيل أو التجويد", "مثلًا: مقلقلش الباء، مفتحش اللام", Color(0xFF795548)),
+enum class MistakeType(val label: String, private val hintColloquial: String, private val hintFormal: String, val color: Color) {
+    FORGOT_WORD("نسيان كلمة", "وقف ومفتكرش الكلمة", "توقّف ولم يتذكّر الكلمة", Color(0xFFE53935)),
+    SUBSTITUTED_WORD("إبدال كلمة", "قرا كلمة مكان كلمة؛ اكتب اللي قراه", "قرأ كلمة مكان أخرى؛ اكتب ما قرأه", Color(0xFFFB8C00)),
+    ADDED_WORD("زيادة كلمة", "زوّد كلمة مش في الآية؛ علّم على الكلمة اللي قبلها", "زاد كلمة ليست في الآية؛ علّم على الكلمة التي قبلها", Color(0xFF1E88E5)),
+    FORGOT_AYAH_START("نسيان بداية الآية", "سمع آخر الآية اللي قبلها ومعرفش يبدأ", "سمع آخر الآية السابقة ولم يستطع البدء", Color(0xFF8E24AA)),
+    MISSED_WAQF("ترك الوقف اللازم", "موقفش عند الوقف اللازم", "لم يقف عند الوقف اللازم", Color(0xFF43A047)),
+    TASHKEEL("خطأ في التشكيل أو التجويد", "مثلًا: مقلقلش الباء، مفتحش اللام", "مثلًا: ترك قلقلة الباء، أو ترقيق ما يُفخَّم", Color(0xFF795548)),
     // يُضاف في النهاية دائمًا: الإصدارات الأقدم تتجاهل ما لا تعرفه
-    STUCK_MIDWAY("التعثّر في وسط الآية", "وقف في نص الآية ومعرفش يكمّل؛ علّم على الكلمة اللي وقف عندها", Color(0xFFD81B60)),
+    STUCK_MIDWAY("التعثّر في وسط الآية", "وقف في نص الآية ومعرفش يكمّل؛ علّم على الكلمة اللي وقف عندها", "توقّف وسط الآية ولم يستطع الإكمال؛ علّم على الكلمة التي توقّف عندها", Color(0xFFD81B60)),
+    ;
+
+    val hint: String get() = tr(hintColloquial, hintFormal)
 }
 
 data class Mistake(

@@ -78,6 +78,9 @@ internal val PaperGreen = Color(0xFF1B6B55)
 /** الكلمات المحدَّدة أثناء السحب: المفتاح ← ترتيبها (١، ٢، ٣…) */
 internal val LocalSelected = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
+/** الآية اللي البحث وصّل لها ("سورة:آية")، بتتعلّم كام ثانية */
+internal val LocalFound = compositionLocalOf<String?> { null }
+
 /** مواضع الكلمات الظاهرة على الشاشة، لمعرفة الكلمة التي تحت الإصبع أثناء السحب */
 internal class WordRegistry {
     class Entry(val word: Word, val page: Int, val rect: Rect)
@@ -85,6 +88,8 @@ internal class WordRegistry {
     fun hit(p: Offset): Entry? = entries.values.firstOrNull { !it.rect.isEmpty && it.rect.contains(p) }
 }
 internal val LocalRegistry = staticCompositionLocalOf { WordRegistry() }
+private val FoundColor = Color(0x66E8C14A)
+
 private const val BASMALA = "بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ"
 
 @Composable
@@ -236,9 +241,9 @@ internal fun MushafPage(
             when {
                 r == null -> CircularProgressIndicator(color = PaperGreen)
                 r.isFailure -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("الصفحة محمّلتش، اتأكد من النت", textAlign = TextAlign.Center)
+                    Text(tr("الصفحة محمّلتش، اتأكد من النت", "لم تُحمَّل الصفحة، تأكّد من الإنترنت"), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { reload++; vm.loadMeta() }) { Text("جرّب تاني") }
+                    Button(onClick = { reload++; vm.loadMeta() }) { Text(tr("جرّب تاني", "أعد المحاولة")) }
                 }
                 else -> {
                     val (data, family) = r.getOrThrow()
@@ -306,7 +311,14 @@ private fun PageContent(
                                 .border(BorderStroke(if (look.frame != null) 2.dp else 1.dp, look.gold), RoundedCornerShape(6.dp))
                                 .background(look.headerFill, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center,
-                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1) }
+                        ) {
+                            Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
+                            val info = vm.chapters.firstOrNull { it.id == slot.surah }
+                            if (look.headerInfo && info != null) {
+                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart))
+                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd))
+                            }
+                        }
 
                         Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
@@ -326,6 +338,16 @@ private fun PageContent(
                 }
             }
         }
+    }
+}
+
+/** على جنب مربع السورة: الاسم فوق والرقم تحته */
+@Composable
+private fun HeaderInfo(label: String, value: Int, look: MushafStyle, modifier: Modifier) {
+    val size = with(LocalDensity.current) { 9.dp.toSp() }
+    Column(modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = look.headerText, fontSize = size, lineHeight = size, maxLines = 1)
+        Text(value.toArabicDigits(), color = look.headerText, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -352,12 +374,14 @@ private fun WordText(
     val types = mistakes?.map { it.type }?.distinct().orEmpty()
     val order = LocalSelected.current[w.key]
     val selected = order != null
+    val found = LocalFound.current?.let { w.key.startsWith("$it:") } == true
     val registry = LocalRegistry.current
     DisposableEffect(w.key) { onDispose { registry.entries.remove(w.key) } }
     Box(
         Modifier
             .onGloballyPositioned { registry.entries[w.key] = WordRegistry.Entry(w, page, it.boundsInRoot()) }
             .drawBehind {
+                if (found && !selected) drawRect(FoundColor)
                 if (selected) {
                     drawRect(SelectColor.copy(alpha = 0.25f))
                     drawRect(SelectColor, style = Stroke(1.5.dp.toPx()))
@@ -448,7 +472,7 @@ internal fun AddMistakeSheet(
                 }
             }
             if (!waqfAllowed) Text(
-                if (words.size == 1) "الكلمة دي مفيش عليها علامة وقف لازم." else "فيه كلمات من اللي علّمتها مفيش عليها علامة وقف لازم.",
+                if (words.size == 1) tr("الكلمة دي مفيش عليها علامة وقف لازم.", "ليس على هذه الكلمة علامة وقف لازم.") else tr("فيه كلمات من اللي علّمتها مفيش عليها علامة وقف لازم.", "بعض الكلمات التي علّمتها ليس عليها علامة وقف لازم."),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
             )
             type?.let { Text(it.hint, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
@@ -456,7 +480,7 @@ internal fun AddMistakeSheet(
             OutlinedTextField(
                 value = note, onValueChange = { note = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(if (type == MistakeType.TASHKEEL) "الغلط كان إيه بالظبط؟" else "ملاحظة (اختيارية)") },
+                label = { Text(if (type == MistakeType.TASHKEEL) tr("الغلط كان إيه بالظبط؟", "ما الخطأ تحديدًا؟") else "ملاحظة (اختيارية)") },
                 placeholder = { Text(type?.hint ?: "") },
             )
             Spacer(Modifier.height(12.dp))
@@ -484,7 +508,7 @@ internal fun DetailSheet(
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState())) {
             if (own.isNotEmpty()) {
                 Text(word.text, Modifier.fillMaxWidth(), fontFamily = family, fontSize = 34.sp, textAlign = TextAlign.Center)
-                Text("عدد الأخطاء في الكلمة دي: ${own.size.toArabicDigits()}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("عدد الأخطاء في الكلمة دي: ${own.size.toArabicDigits()}", "عدد الأخطاء في هذه الكلمة: ${own.size.toArabicDigits()}"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 own.sortedByDescending { it.createdAt }.forEach { m ->
                     MistakeRow(m, fmt, onResolve = { onResolve(m) }, onDelete = { onDelete(m) })
@@ -504,7 +528,7 @@ internal fun DetailSheet(
                 HorizontalDivider()
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onAddAnother, modifier = Modifier.fillMaxWidth()) { Text("ضيف خطأ تاني على الكلمة دي") }
+            OutlinedButton(onClick = onAddAnother, modifier = Modifier.fillMaxWidth()) { Text(tr("ضيف خطأ تاني على الكلمة دي", "أضف خطأً آخر على هذه الكلمة")) }
         }
     }
 }
@@ -524,41 +548,51 @@ private fun MistakeRow(m: Mistake, fmt: SimpleDateFormat, onResolve: () -> Unit,
         }
         if (m.from.isEmpty() || m.from.startsWith("الطالب ")) {
             // «تم التصحيح»: يختفي من المصحف ويُحسب في الإحصائيات. «امسح»: لخطأ سُجّل بالخطأ
-            IconButton(onClick = onResolve) { Icon(Icons.Default.Check, "اتصحّح", tint = Color(0xFF2E7D32)) }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "امسح", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = onResolve) { Icon(Icons.Default.Check, tr("اتصحّح", "صُحِّح"), tint = Color(0xFF2E7D32)) }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, tr("امسح", "احذف"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
 
 @Composable
-internal fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
+internal fun IndexSheet(vm: AppViewModel, onDismiss: () -> Unit, onGo: (page: Int, ayah: String?) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    val pageNo = query.map { if (it in '٠'..'٩') '0' + (it - '٠') else it }.joinToString("").trim().toIntOrNull()
-    val shown = remember(query, vm.chapters) {
-        val q = plainArabic(query)
-        if (q.isEmpty() || pageNo != null) vm.chapters else vm.chapters.filter { plainArabic(it.name).contains(q) }
-    }
+    // أسماء السور بتنزل مرة؛ من غيرها البحث بالأرقام والأجزاء شغال برضه
+    val names = remember(vm.chapters) { vm.chapters.associate { it.id to it.name } }
+    val hits = remember(query, names, Lang.formal) { smartSearch(query, vm.quranIndex, names) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(0.9f).padding(horizontal = 16.dp)) {
             OutlinedTextField(
-                value = query, onValueChange = { query = it.take(30) },
-                label = { Text("اسم السورة أو رقم الصفحة") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                value = query, onValueChange = { query = it.take(40) },
+                label = { Text(tr("دوّر: سورة، آية، ربع، جزء، صفحة", "ابحث: سورة، آية، ربع، جزء، صفحة")) },
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("search"),
             )
             Spacer(Modifier.height(8.dp))
-            if (pageNo != null && pageNo in 1..QuranRepository.PAGE_COUNT) Button(onClick = { onGo(pageNo) }, modifier = Modifier.fillMaxWidth()) {
-                Text("روح لصفحة ${pageNo.toArabicDigits()}")
-            }
+            if (query.isEmpty()) Text(
+                "مثلًا: البقرة ١٥٠ • الربع ٣٤ • الجزء ٢٥",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (vm.chapters.isEmpty()) {
-                Text("محتاج نت عشان الفهرس ينزل. جرّب لما يكون فيه.")
-                TextButton(onClick = { vm.loadMeta() }) { Text("جرّب تاني") }
+                Text(tr("محتاج نت عشان أسماء السور تنزل. جرّب لما يكون فيه.", "يلزم الإنترنت لتنزيل أسماء السور. أعد المحاولة عند توفّره."))
+                TextButton(onClick = { vm.loadMeta() }) { Text(tr("جرّب تاني", "أعد المحاولة")) }
             }
             LazyColumn {
-                items(shown, key = { it.id }) { c ->
+                if (query.isNotBlank()) {
+                    if (hits.isEmpty()) item { Text(tr("مفيش نتيجة بالشكل ده.", "لا توجد نتيجة مطابقة."), Modifier.padding(vertical = 12.dp)) }
+                    items(hits) { h ->
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text(h.title) },
+                            supportingContent = if (h.subtitle.isEmpty()) null else ({ Text(h.subtitle) }),
+                            modifier = Modifier.clickable { onGo(h.page, h.ayah) }.testTag("hit"),
+                        )
+                    }
+                } else items(vm.chapters, key = { it.id }) { c ->
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = { Text("${c.id.toArabicDigits()}. سورة ${c.name}") },
                         trailingContent = { Text("صفحة ${c.startPage.toArabicDigits()}", color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        modifier = Modifier.clickable { onGo(c.startPage) },
+                        modifier = Modifier.clickable { onGo(c.startPage, null) },
                     )
                 }
             }
