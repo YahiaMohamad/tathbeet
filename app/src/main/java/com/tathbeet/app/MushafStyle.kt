@@ -46,6 +46,8 @@ class MushafStyle(
     val marker: AyahMarker,
     /** مربع اسم السورة فيه ترتيبها وعدد آياتها */
     val headerInfo: Boolean = false,
+    /** خط الآيات أتقل شوية، من غير ما السطور تتغيّر */
+    val boldText: Boolean = false,
 ) {
     companion object {
         private val Gold = Color(0xFFB59F5B)
@@ -53,7 +55,7 @@ class MushafStyle(
         val GREEN = MushafStyle(1, "أخضر مذهّب", 2, Color(0xFF1F6B4F), Color(0xFFC9A44C), Color(0xFFDDEBD9), Color(0xFF14523C), AyahMarker.PRINT)
         val BLUE = MushafStyle(2, "أزرق مذهّب", 0, Color(0xFF1F4E79), Color(0xFFC9A44C), Color(0xFFDCE8F2), Color(0xFF1F4E79), AyahMarker.CIRCLE)
         val BROWN = MushafStyle(3, "بني تراثي", 1, Color(0xFF7A4B2A), Color(0xFFC79A4A), Color(0xFFEFDDBB), Color(0xFF6A3D20), AyahMarker.STAR)
-        val PURPLE = MushafStyle(4, "بنفسجي", 1, Color(0xFF6B4A78), Color(0xFFBFA6C9), Color(0xFFEBE0EE), Color(0xFF4E3160), AyahMarker.PRINT, headerInfo = true)
+        val PURPLE = MushafStyle(4, "بنفسجي", 1, Color(0xFF55305F), Color(0xFFBFA6C9), Color(0xFFEBE0EE), Color(0xFF34163F), AyahMarker.PRINT, headerInfo = true, boldText = true)
         val ALL = listOf(PLAIN, GREEN, PURPLE, BLUE, BROWN)
         fun of(id: Int) = ALL.firstOrNull { it.id == id } ?: PLAIN
     }
@@ -87,6 +89,42 @@ internal fun Modifier.mushafFrame(style: MushafStyle): Modifier {
             drawRect(style.gold, p, Size(c, c), style = Stroke(line))
             diamond(Offset(p.x + c / 2, p.y + c / 2), c * 0.3f, style.gold)
         }
+    }
+}
+
+/**
+ * مربع اسم السورة زي المصاحف المطبوعة: شريط ملوّن بزخرفة، دايرة على كل جنب
+ * (الترتيب وعدد الآيات) وخانة فاتحة في النص للاسم.
+ */
+internal fun DrawScope.surahBand(style: MushafStyle) {
+    val color = style.frame ?: return
+    val w = size.width; val h = size.height; val line = 1.dp.toPx()
+    drawRect(color)
+    drawRect(style.gold, Offset(line * 2, line * 2), Size(w - line * 4, h - line * 4), style = Stroke(line))
+    val medal = h * 0.86f
+    val left = medal + line * 6
+    // الخانة اللي في النص بأطراف مدبّبة
+    val from = w * 0.24f; val to = w * 0.76f; val tip = h * 0.45f
+    val plate = Path().apply {
+        moveTo(from, line * 4); lineTo(to, line * 4); lineTo(to + tip, h / 2); lineTo(to, h - line * 4)
+        lineTo(from, h - line * 4); lineTo(from - tip, h / 2); close()
+    }
+    drawPath(plate, style.headerFill)
+    drawPath(plate, style.gold, style = Stroke(line * 1.5f))
+    // زخرفة صغيرة بين الدواير والخانة
+    var x = left + h * 0.2f
+    while (x < from - tip - h * 0.15f) {
+        for (cx in listOf(x, w - x)) {
+            diamond(Offset(cx, h / 2), h * 0.14f, style.gold)
+            diamond(Offset(cx, h * 0.23f), h * 0.07f, style.gold)
+            diamond(Offset(cx, h * 0.77f), h * 0.07f, style.gold)
+        }
+        x += h * 0.34f
+    }
+    for (cx in listOf(medal / 2 + line * 4, w - medal / 2 - line * 4)) {
+        drawCircle(style.headerFill, medal / 2, Offset(cx, h / 2))
+        drawCircle(style.gold, medal / 2, Offset(cx, h / 2), style = Stroke(line * 2))
+        drawCircle(color, medal / 2 - line * 3, Offset(cx, h / 2), style = Stroke(line))
     }
 }
 

@@ -2,6 +2,7 @@
 
 package com.tathbeet.app
 
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
@@ -309,19 +310,22 @@ private fun PageContent(
             slots.forEachIndexed { idx, slot ->
                 Box(Modifier.width(lineW).height(lineH), contentAlignment = Alignment.Center) {
                     when (slot) {
-                        is Slot.Header -> Box(
+                        is Slot.Header -> if (look.headerInfo) Box(
+                            Modifier.fillMaxWidth().fillMaxHeight(0.94f).drawBehind { surahBand(look) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
+                            vm.chapters.firstOrNull { it.id == slot.surah }?.let { info ->
+                                val medal = lineH * 0.81f
+                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(medal))
+                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(medal))
+                            }
+                        } else Box(
                             Modifier.fillMaxWidth().fillMaxHeight(0.82f)
                                 .border(BorderStroke(if (look.frame != null) 2.dp else 1.dp, look.gold), RoundedCornerShape(6.dp))
                                 .background(look.headerFill, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center,
-                        ) {
-                            Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
-                            val info = vm.chapters.firstOrNull { it.id == slot.surah }
-                            if (look.headerInfo && info != null) {
-                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart))
-                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd))
-                            }
-                        }
+                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1) }
 
                         Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
@@ -352,13 +356,13 @@ private fun PageContent(
     }
 }
 
-/** على جنب مربع السورة: الاسم فوق والرقم تحته */
+/** جوه دايرة مربع السورة: الاسم فوق والرقم تحته */
 @Composable
 private fun HeaderInfo(label: String, value: Int, look: MushafStyle, modifier: Modifier) {
-    val size = with(LocalDensity.current) { 9.dp.toSp() }
-    Column(modifier.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = look.headerText, fontSize = size, lineHeight = size, maxLines = 1)
-        Text(value.toArabicDigits(), color = look.headerText, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1)
+    val size = with(LocalDensity.current) { 7.5.dp.toSp() }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(label, color = look.headerText, fontSize = size, lineHeight = size, maxLines = 1, softWrap = false)
+        Text(value.toArabicDigits(), color = look.headerText, fontSize = size * 1.3f, lineHeight = size * 1.3f, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -397,7 +401,9 @@ private fun WordText(
         // العلامة المطبوعة بتفضل حاجزة مكانها وهي مخفية، فتوزيع السطر مايتغيّرش
         Text(
             shown, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
-            style = if (drawn) style.copy(color = Color.Transparent) else if (w.isEnd) style.copy(color = look.frame ?: style.color) else style,
+            style = (if (drawn) style.copy(color = Color.Transparent) else if (w.isEnd) style.copy(color = look.frame ?: style.color) else style).let {
+                if (look.boldText && !drawn) it.copy(shadow = Shadow(it.color, Offset(with(LocalDensity.current) { 0.45.dp.toPx() }, 0f), 0.01f)) else it
+            },
         )
         if (drawn) AyahNumber(w.ayah, look, Modifier.matchParentSize())
         // عدد الكلمات المحددة، مرة واحدة على آخر كلمة وصلها السحب
