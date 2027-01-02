@@ -359,7 +359,7 @@ private fun PageContent(
 /** جوه دايرة مربع السورة: الاسم فوق والرقم تحته */
 @Composable
 private fun HeaderInfo(label: String, value: Int, look: MushafStyle, modifier: Modifier) {
-    val size = with(LocalDensity.current) { 7.5.dp.toSp() }
+    val size = with(LocalDensity.current) { 6.5.dp.toSp() }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(label, color = look.headerText, fontSize = size, lineHeight = size, maxLines = 1, softWrap = false)
         Text(value.toArabicDigits(), color = look.headerText, fontSize = size * 1.3f, lineHeight = size * 1.3f, fontWeight = FontWeight.Bold, maxLines = 1)
