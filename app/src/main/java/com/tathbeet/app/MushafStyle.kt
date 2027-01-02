@@ -55,7 +55,7 @@ class MushafStyle(
         val GREEN = MushafStyle(1, "أخضر مذهّب", 2, Color(0xFF1F6B4F), Color(0xFFC9A44C), Color(0xFFDDEBD9), Color(0xFF14523C), AyahMarker.PRINT)
         val BLUE = MushafStyle(2, "أزرق مذهّب", 0, Color(0xFF1F4E79), Color(0xFFC9A44C), Color(0xFFDCE8F2), Color(0xFF1F4E79), AyahMarker.CIRCLE)
         val BROWN = MushafStyle(3, "بني تراثي", 1, Color(0xFF7A4B2A), Color(0xFFC79A4A), Color(0xFFEFDDBB), Color(0xFF6A3D20), AyahMarker.STAR)
-        val MAROON = MushafStyle(4, "نبيتي", 1, Color(0xFF6E1B2D), Color(0xFFD9B8A0), Color(0xFFF3E3DC), Color(0xFF4A0E1C), AyahMarker.HEXAGON, headerInfo = true, boldText = true)
+        val MAROON = MushafStyle(4, "أحمر وردي", 2, Color(0xFF55555A), Color(0xFFC2294B), Color(0xFFFFFFFF), Color(0xFF1C1C1E), AyahMarker.HEXAGON, headerInfo = true, boldText = true)
         val ALL = listOf(PLAIN, GREEN, MAROON, BLUE, BROWN)
         fun of(id: Int) = ALL.firstOrNull { it.id == id } ?: PLAIN
     }
@@ -94,52 +94,68 @@ internal fun Modifier.mushafFrame(style: MushafStyle): Modifier {
     }
 }
 
-/** إطار عريض بحافة مقوّسة ووردة في كل قوس، وجواه خطين رفيعين */
+private val Sage = Color(0xFF8FA396)
+private val Blush = Color(0xFFF6DDE1)
+
+/** شريط ورد: حافة مقوّسة، وقوس فيه زهرة حمرا وقوس فيه وردة صغيرة بالتبادل، وجواه خطين */
 private fun DrawScope.scallopFrame(color: Color, style: MushafStyle) {
     val w = size.width; val h = size.height; val line = 1.dp.toPx()
-    val depth = 10.dp.toPx()
+    val depth = 12.dp.toPx()
+    val red = style.gold
 
-    // ضلع واحد: at(along, inward) بتحوّل مكان على الضلع لنقطة على الصفحة
-    fun side(length: Float, at: (Float, Float) -> Offset) {
-        val count = ((length - 2 * depth) / (17.dp.toPx())).toInt().coerceAtLeast(1)
+    // ضلع واحد: p(along, inward) بتحوّل مكان على الضلع لنقطة على الصفحة
+    fun side(length: Float, p: (Float, Float) -> Offset) {
+        val count = ((length - 2 * depth) / (19.dp.toPx())).toInt().coerceAtLeast(1)
         val step = (length - 2 * depth) / count
-        fun p(a: Float, d: Float) = at(a, d)
         for (i in 0 until count) {
             val from = depth + i * step
-            val big = i % 2 == 0
-            val top = if (big) 0f else depth * 0.22f
+            fun at(u: Float, d: Float) = p(from + u * step, d * depth)
+            fun Path.move(u: Float, d: Float) = at(u, d).let { moveTo(it.x, it.y) }
+            fun Path.curve(u1: Float, d1: Float, u2: Float, d2: Float, u: Float, d: Float) {
+                val a = at(u1, d1); val b = at(u2, d2); val c = at(u, d)
+                cubicTo(a.x, a.y, b.x, b.y, c.x, c.y)
+            }
             val bump = Path().apply {
-                moveTo(p(from, depth).x, p(from, depth).y)
-                var c1 = p(from, top + depth * 0.25f); var c2 = p(from + step * 0.3f, top + depth * 0.1f); var end = p(from + step / 2, top)
-                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
-                c1 = p(from + step * 0.7f, top + depth * 0.1f); c2 = p(from + step, top + depth * 0.25f); end = p(from + step, depth)
-                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+                move(0f, 1f)
+                curve(0f, 0.3f, 0.36f, 0.32f, 0.5f, 0.04f)
+                curve(0.64f, 0.32f, 1f, 0.3f, 1f, 1f)
                 close()
             }
-            drawPath(bump, color)
-            val mid = p(from + step / 2, depth * 0.62f)
-            if (big) {
-                for ((da, dd) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f))
-                    drawCircle(style.gold, depth * 0.11f, p(from + step / 2 + da * depth * 0.2f, depth * 0.62f + dd * depth * 0.2f))
-                drawCircle(style.headerFill, depth * 0.08f, mid)
+            if (i % 2 == 0) {
+                drawPath(bump, Blush)
+                // زهرة من تلات بتلات
+                for ((u, d) in listOf(0.5f to 0.34f, 0.28f to 0.52f, 0.72f to 0.52f)) {
+                    val petal = Path().apply {
+                        move(0.5f, 0.94f)
+                        curve(u - 0.16f, d + 0.3f, u - 0.08f, d + 0.06f, u, d)
+                        curve(u + 0.08f, d + 0.06f, u + 0.16f, d + 0.3f, 0.5f, 0.94f)
+                        close()
+                    }
+                    drawPath(petal, red)
+                }
             } else {
-                diamond(mid, depth * 0.2f, style.gold)
+                drawPath(bump, Color.White)
+                for ((u, d) in listOf(0.32f to 0.66f, 0.68f to 0.66f, 0.5f to 0.48f, 0.5f to 0.82f)) drawCircle(color, depth * 0.11f, at(u, d))
+                drawCircle(red, depth * 0.09f, at(0.5f, 0.66f))
             }
+            drawCircle(Sage, depth * 0.08f, at(0.1f, 0.82f))
+            drawCircle(Sage, depth * 0.08f, at(0.9f, 0.82f))
+            drawPath(bump, color, style = Stroke(line * 1.1f))
         }
     }
     side(w) { a, d -> Offset(a, d) }
     side(w) { a, d -> Offset(a, h - d) }
     side(h) { a, d -> Offset(d, a) }
     side(h) { a, d -> Offset(w - d, a) }
-    for (c in listOf(Offset(depth * 0.7f, depth * 0.7f), Offset(w - depth * 0.7f, depth * 0.7f), Offset(depth * 0.7f, h - depth * 0.7f), Offset(w - depth * 0.7f, h - depth * 0.7f))) {
-        drawCircle(color, depth * 0.7f, c)
-        drawCircle(style.gold, depth * 0.42f, c, style = Stroke(line))
-        drawCircle(style.gold, depth * 0.15f, c)
+    for ((cx, cy) in listOf(0f to 0f, w - depth to 0f, 0f to h - depth, w - depth to h - depth)) {
+        val c = Offset(cx + depth / 2, cy + depth / 2)
+        drawCircle(Blush, depth * 0.55f, c)
+        drawCircle(color, depth * 0.55f, c, style = Stroke(line * 1.2f))
+        for ((dx, dy) in listOf(-1f to -1f, 1f to -1f, -1f to 1f, 1f to 1f)) drawCircle(red, depth * 0.14f, Offset(c.x + dx * depth * 0.2f, c.y + dy * depth * 0.2f))
+        drawCircle(color, depth * 0.08f, c)
     }
-    val in1 = depth - line
-    drawRect(color, Offset(in1, in1), Size(w - 2 * in1, h - 2 * in1), style = Stroke(line * 2))
-    val in2 = depth + line * 1.8f
-    drawRect(color, Offset(in2, in2), Size(w - 2 * in2, h - 2 * in2), style = Stroke(line * 0.6f))
+    val in1 = depth + line * 0.5f
+    drawRect(color, Offset(in1, in1), Size(w - 2 * in1, h - 2 * in1), style = Stroke(line * 1.8f))
 }
 
 /** مكان مركز دايرتي الترتيب وعدد الآيات، كنسبة من عرض مربع السورة */
@@ -151,31 +167,34 @@ internal const val MEDAL_AT = 0.215f
  */
 internal fun DrawScope.surahBand(style: MushafStyle) {
     val color = style.frame ?: return
+    val red = style.gold
     val w = size.width; val h = size.height; val line = 1.dp.toPx()
-    drawRect(color, style = Stroke(line * 1.5f))
-    drawRect(color, Offset(line * 3, line * 3), Size(w - line * 6, h - line * 6))
+    drawRect(Color.White)
+    drawRect(color, style = Stroke(line * 1.8f))
+    drawRect(color, Offset(line * 3, line * 3), Size(w - line * 6, h - line * 6), style = Stroke(line * 0.8f))
     val medal = h * 0.8f
     val panel = w * MEDAL_AT - medal / 2
-    // الزخرفة النباتية: وردة كبيرة وحواليها ورق
+    // الزخرفة النباتية: وردة حمرا وحواليها ورق
     for (dir in listOf(1f, -1f)) {
         fun x(v: Float) = if (dir > 0) v else w - v
         val c = Offset(x(panel * 0.5f + line * 2), h / 2)
         val r = minOf(h * 0.17f, panel * 0.2f)
-        for (k in 0 until 8) {
-            val t = k * Math.PI / 4
-            drawCircle(style.gold, r * 0.45f, Offset(c.x + (r * Math.cos(t)).toFloat(), c.y + (r * Math.sin(t)).toFloat()))
-        }
-        drawCircle(style.headerFill, r * 0.5f, c)
         for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
-            val tip = Offset(c.x + sx * panel * 0.42f, c.y + sy * h * 0.34f)
+            val tip = Offset(c.x + sx * panel * 0.42f, c.y + sy * h * 0.33f)
             val leaf = Path().apply {
-                moveTo(c.x + sx * r * 1.3f, c.y + sy * r * 0.5f)
-                quadraticBezierTo(c.x + sx * panel * 0.42f, c.y + sy * h * 0.06f, tip.x, tip.y)
-                quadraticBezierTo(c.x + sx * panel * 0.14f, c.y + sy * h * 0.38f, c.x + sx * r * 1.3f, c.y + sy * r * 0.5f)
+                moveTo(c.x + sx * r * 0.8f, c.y + sy * r * 0.5f)
+                quadraticBezierTo(c.x + sx * panel * 0.44f, c.y + sy * h * 0.02f, tip.x, tip.y)
+                quadraticBezierTo(c.x + sx * panel * 0.1f, c.y + sy * h * 0.4f, c.x + sx * r * 0.8f, c.y + sy * r * 0.5f)
                 close()
             }
-            drawPath(leaf, style.gold)
+            drawPath(leaf, if (sy < 0) Sage else red)
         }
+        for (k in 0 until 8) {
+            val t = k * Math.PI / 4
+            drawCircle(red, r * 0.45f, Offset(c.x + (r * Math.cos(t)).toFloat(), c.y + (r * Math.sin(t)).toFloat()))
+        }
+        drawCircle(Blush, r * 0.6f, c)
+        drawCircle(color, r * 0.22f, c)
     }
     // الخانة اللي في النص
     val from = w * MEDAL_AT + medal * 0.42f; val to = w - from
@@ -190,12 +209,11 @@ internal fun DrawScope.surahBand(style: MushafStyle) {
         close()
     }
     drawPath(plate, style.headerFill)
-    drawPath(plate, style.gold, style = Stroke(line * 1.2f))
+    drawPath(plate, red, style = Stroke(line * 2.2f))
     for (cx in listOf(w * MEDAL_AT, w * (1 - MEDAL_AT))) {
         val c = Offset(cx, h / 2)
-        drawCircle(color, medal / 2 + line * 2, c)
-        drawCircle(style.gold, medal / 2 + line, c, style = Stroke(line))
-        drawCircle(style.headerFill, medal / 2 - line * 1.5f, c)
+        drawCircle(red, medal / 2 + line, c)
+        drawCircle(Color.White, medal / 2 - line * 2.5f, c)
     }
 }
 
