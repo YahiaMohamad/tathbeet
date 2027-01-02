@@ -168,9 +168,9 @@ class UiTest {
     }
 
     /** صفحة ٣٧٦: آخر الشعراء ومربع سورة النمل */
-    @Test fun purpleHeader() {
+    @Test fun maroonHeader() {
         val vm = start(mistakes = false, page = 376)
-        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.PURPLE.id) }; settle()
+        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.MAROON.id) }; settle()
         shot("24-page-376")
         rule.runOnUiThread { vm.chooseMushafStyle(0) }
     }
@@ -178,11 +178,11 @@ class UiTest {
     /** الإطار لازم يفضل في الفول سكرين */
     @Test fun frameStaysInFullScreen() {
         val vm = start(mistakes = false)
-        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.PURPLE.id) }; settle()
-        shot("28-purple-bars")
+        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.MAROON.id) }; settle()
+        shot("28-maroon-bars")
         rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }; settle()
         rule.onNodeWithTag("settings").assertDoesNotExist()
-        shot("29-purple-full")
+        shot("29-maroon-full")
         rule.runOnUiThread { vm.chooseMushafStyle(0) }
     }
 

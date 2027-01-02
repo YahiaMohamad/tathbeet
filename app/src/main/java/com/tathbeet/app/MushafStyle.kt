@@ -55,8 +55,8 @@ class MushafStyle(
         val GREEN = MushafStyle(1, "أخضر مذهّب", 2, Color(0xFF1F6B4F), Color(0xFFC9A44C), Color(0xFFDDEBD9), Color(0xFF14523C), AyahMarker.PRINT)
         val BLUE = MushafStyle(2, "أزرق مذهّب", 0, Color(0xFF1F4E79), Color(0xFFC9A44C), Color(0xFFDCE8F2), Color(0xFF1F4E79), AyahMarker.CIRCLE)
         val BROWN = MushafStyle(3, "بني تراثي", 1, Color(0xFF7A4B2A), Color(0xFFC79A4A), Color(0xFFEFDDBB), Color(0xFF6A3D20), AyahMarker.STAR)
-        val PURPLE = MushafStyle(4, "بنفسجي", 1, Color(0xFF55305F), Color(0xFFBFA6C9), Color(0xFFEBE0EE), Color(0xFF34163F), AyahMarker.PRINT, headerInfo = true, boldText = true)
-        val ALL = listOf(PLAIN, GREEN, PURPLE, BLUE, BROWN)
+        val MAROON = MushafStyle(4, "نبيتي", 1, Color(0xFF6E1B2D), Color(0xFFD9B8A0), Color(0xFFF3E3DC), Color(0xFF4A0E1C), AyahMarker.PRINT, headerInfo = true, boldText = true)
+        val ALL = listOf(PLAIN, GREEN, MAROON, BLUE, BROWN)
         fun of(id: Int) = ALL.firstOrNull { it.id == id } ?: PLAIN
     }
 }
