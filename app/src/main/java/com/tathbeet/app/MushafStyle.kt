@@ -237,11 +237,12 @@ internal fun DrawScope.ayahOrnament(style: MushafStyle, radius: Float) {
             moveTo(center.x, center.y - r * 1.25f); lineTo(center.x + r, center.y - r * 0.6f); lineTo(center.x + r, center.y + r * 0.6f)
             lineTo(center.x, center.y + r * 1.25f); lineTo(center.x - r, center.y + r * 0.6f); lineTo(center.x - r, center.y - r * 0.6f); close()
         }
-        drawPath(hex(radius), style.headerFill)
-        drawPath(hex(radius), color, style = Stroke(radius * 0.14f))
-        drawPath(hex(radius * 0.76f), color, style = Stroke(radius * 0.06f))
-        diamond(Offset(center.x, center.y - radius * 1.38f), radius * 0.14f, color)
-        diamond(Offset(center.x, center.y + radius * 1.38f), radius * 0.14f, color)
+        val r = radius * 0.88f
+        drawPath(hex(r), style.headerFill)
+        drawPath(hex(r), color, style = Stroke(r * 0.11f))
+        drawPath(hex(r * 0.8f), color, style = Stroke(r * 0.05f))
+        diamond(Offset(center.x, center.y - r * 1.4f), r * 0.17f, style.gold)
+        diamond(Offset(center.x, center.y + r * 1.4f), r * 0.17f, style.gold)
     } else {
         val side = radius * 1.56f
         val square = Path().apply {
