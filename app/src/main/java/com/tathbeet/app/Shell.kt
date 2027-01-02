@@ -61,7 +61,9 @@ internal enum class Tab(val label: String, val screen: String, val icon: ImageVe
 fun AppRoot(vm: AppViewModel, splash: Boolean = false) {
     var opening by remember { mutableStateOf(splash) }
     LaunchedEffect(Unit) { if (opening) { delay(1_400); opening = false } }
-    SideEffect { PaperColor = when (vm.paperStyle) { 0 -> androidx.compose.ui.graphics.Color.White; 2 -> androidx.compose.ui.graphics.Color(0xFFFFFBF0); else -> androidx.compose.ui.graphics.Color(0xFFF8EBC8) } }
+    // لازم يتقري هنا مش جوه SideEffect، وإلا تغيير لون الورق مايظهرش غير لما التطبيق يتفتح تاني
+    val paper = vm.paperStyle
+    SideEffect { PaperColor = when (paper) { 0 -> androidx.compose.ui.graphics.Color.White; 2 -> androidx.compose.ui.graphics.Color(0xFFFFFBF0); else -> androidx.compose.ui.graphics.Color(0xFFF8EBC8) } }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         if (opening) Splash() else TathbeetTheme(vm.themeMode) {
             if (!opening) Surface(Modifier.fillMaxSize()) { MainScreen(vm) }

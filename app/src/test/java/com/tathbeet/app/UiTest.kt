@@ -132,7 +132,7 @@ class UiTest {
         val vm = AppViewModel(app)
         assertTrue(vm.askStyle)
         if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
-        rule.setContent { StylePicker(vm, onDone = { vm.styleChosen() }, download = {}) }
+        rule.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) { TathbeetTheme(1) { StylePicker(vm, onDone = { vm.styleChosen() }, download = {}) } } }
         settle()
         rule.onNodeWithTag("style_1").performClick(); settle()
         assertEquals(1, vm.mushafStyle)
