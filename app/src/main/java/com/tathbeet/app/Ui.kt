@@ -241,7 +241,7 @@ internal fun MushafPage(
     val outer = if (framed && edges) modifier.bookEdge(page).padding(horizontal = 10.dp) else if (edges) modifier.bookEdge(page) else modifier
     Column(
         outer.mushafFrame(look).padding(
-            horizontal = if (look.headerInfo) 17.dp else if (framed) 12.dp else if (edges) 14.dp else 8.dp,
+            horizontal = if (look.headerInfo) 20.dp else if (framed) 12.dp else if (edges) 14.dp else 8.dp,
             vertical = if (look.headerInfo) 16.dp else if (framed) 12.dp else 4.dp,
         ),
     ) {
