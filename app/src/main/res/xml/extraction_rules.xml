@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أندرويد 12 فما فوق: المصحف برّه النسخ الاحتياطي ونقل الموبايل، عشان أخطاءك هي اللي تتحفظ -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="mushaf_v1/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="mushaf_v1/" />
+    </device-transfer>
+</data-extraction-rules>

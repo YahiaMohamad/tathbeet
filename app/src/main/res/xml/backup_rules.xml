@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- أندرويد 11 وأقدم. المصحف (حوالي ١٢٠ ميجا) بيتنزّل تاني، ولو دخل النسخة بيعدّي حد الـ ٢٥ ميجا ومفيش حاجة تتحفظ خالص -->
+<full-backup-content>
+    <exclude domain="file" path="mushaf_v1/" />
+</full-backup-content>

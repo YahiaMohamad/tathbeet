@@ -27,9 +27,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** حجم تنزيل المصحف كله (الخطوط وملفات الصفحات) */
-internal const val MUSHAF_MB = 120
-
 @Composable
 internal fun SettingsPage(
     vm: AppViewModel,
@@ -41,7 +38,6 @@ internal fun SettingsPage(
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
-    LaunchedEffect(Unit) { vm.countDownloaded() }
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TopCard(Icons.Outlined.ChatBubbleOutline, "ابعت رأيك", onFeedback, Modifier.weight(1f).fillMaxHeight())
@@ -49,8 +45,12 @@ internal fun SettingsPage(
         }
 
         SettingsSection("المصحف")
-        MushafRow(mushafState(vm.downloadedPages, vm.downloading), vm::downloadMushaf, vm::stopDownload)
-        Spacer(Modifier.height(12.dp))
+        // بيظهر بس لحد ما التحميل التلقائي يخلص
+        if (vm.downloadedPages < QuranRepository.PAGE_COUNT) {
+            Text("المصحف بينزل لوحده: ${vm.downloadedPages.toArabicDigits()} من ${QuranRepository.PAGE_COUNT.toArabicDigits()}")
+            if (vm.downloadProblem.isNotEmpty() && !vm.downloading) Text(vm.downloadProblem, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+        }
         Text("لون الورق")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = vm.paperStyle == 1, onClick = { vm.choosePaper(1) }, label = { Text("أصفر ورقي") })
@@ -134,30 +134,6 @@ private fun NavRow(icon: ImageVector, title: String, subtitle: String?, arrow: B
         // KeyboardArrowLeft النسخة التلقائية بتتقلب في العربي، فبنحطها جوه اتجاه شمال لليمين
         if (arrow && rtl) androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** حالات تنزيل المصحف الأربع */
-@Composable
-internal fun MushafRow(state: MushafState, onDownload: () -> Unit, onStop: () -> Unit) {
-    val total = QuranRepository.PAGE_COUNT.toArabicDigits()
-    Column(Modifier.fillMaxWidth()) {
-        when (state) {
-            MushafState.Complete -> Text("المصحف كله على موبايلك ✓")
-            MushafState.None -> {
-                Button(onClick = onDownload) { Text("نزّل المصحف كله") }
-                Text("حوالي ${MUSHAF_MB.toArabicDigits()} ميجا", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            is MushafState.Partial -> {
-                Text("نزل ${state.have.toArabicDigits()} من $total")
-                Button(onClick = onDownload) { Text("كمّل") }
-            }
-            is MushafState.Running -> {
-                Text("${state.have.toArabicDigits()} من $total")
-                LinearProgressIndicator(progress = { state.have / QuranRepository.PAGE_COUNT.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 6.dp))
-                OutlinedButton(onClick = onStop) { Text("وقّف") }
-            }
         }
     }
 }

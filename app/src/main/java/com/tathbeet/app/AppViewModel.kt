@@ -49,7 +49,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** عدد الصفحات اللي على الموبايل فعلًا (بيتحسب من الملفات) */
     var downloadedPages by mutableIntStateOf(0); private set
     var downloading by mutableStateOf(false); private set
+    /** أول تسطيب: التطبيق مايفتحش غير لما المصحف كله ينزل. اللي عنده صفحات من قبل بيكمّل في الخلفية */
+    var needMushaf by mutableStateOf(false); private set
     private var downloadJob: Job? = null
+    /** سبب وقوف التحميل (فاضي = مفيش مشكلة) */
+    var downloadProblem by mutableStateOf(""); private set
 
     /** المظهر: 0 = زي الموبايل، 1 = فاتح، 2 = غامق */
     var themeMode by mutableIntStateOf(prefs.getInt("themeMode", 0)); private set
@@ -241,8 +245,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { storeFor(SELF).items.collect { cloud.onLocalChanged() } }
+        initMushaf()
         loadMeta()
-        countDownloaded()
         // الشيخ لا يحتفظ إلا بطلاب قبِلهم (يُسقَط ما بقي من إصدارات سابقة)
         profiles.update { st ->
             val keep = st.students.filter { it.status == "accepted" && it.linkId.isNotEmpty() }
@@ -303,11 +307,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startCloud()
         refreshTeachers(force = false)
         refreshRequests()
+        refreshStudents()
         resumePendingInstall()
         SelfInstall.showPending(getApplication())
         checkUpdate(manual = false)
         refreshStudentSelf()
-        countDownloaded()
+        downloadMushaf()
     }
 
     /** التطبيق خرج من الشاشة: إنهاء الجلسة وإرسال ما لم يُرسَل */
@@ -425,6 +430,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseRole(student: Boolean, teacher: Boolean) {
         profiles.update { it.copy(roleChosen = true, student = student, teacher = teacher) }
         if (student) refreshTeachers(force = true)
+        if (teacher) refreshStudents(force = true)
     }
 
     fun setRole(student: Boolean, teacher: Boolean) = chooseRole(student, teacher)
@@ -462,6 +468,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 if (force) message = "التحديث منفعش، اتأكد من النت"
             } finally { requestsBusy = false }
+        }
+    }
+
+    private var lastStudents = 0L
+    private var studentsBusy = false
+
+    /**
+     * الشيخ: طلابه من الخادم. بيرجّع اللي مش على الجهاز (موبايل جديد أو مسح التطبيق)،
+     * ويحدّث ملف أي طالب اتعدّل من موبايل تاني، طالما مفيش هنا تعديلات لسه ماتبعتتش.
+     */
+    fun refreshStudents(force: Boolean = false) {
+        if (!profiles.value.teacher || !sync.signedIn || studentsBusy) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastStudents < 5 * 60_000) return
+        studentsBusy = true
+        viewModelScope.launch {
+            try {
+                for (r in sync.fetchStudents()) {
+                    val known = profiles.value.students.firstOrNull { it.linkId == r.id }
+                    val st = known ?: StudentProfile(newId(), r.studentName.ifBlank { r.studentEmail }, r.studentEmail, r.id, status = "accepted")
+                    val store = storeFor(studentKey(st.id))
+                    val lost = store.loadFailed || store.wasRecovered
+                    val empty = store.items.value.isEmpty() && store.sessions.value.isEmpty()
+                    val apply = known == null || lost ||
+                        (!st.dirty && r.updatedAt > st.serverAt && (st.serverAt > 0 || empty))
+                    if (apply) {
+                        store.replaceAll(MistakeStore.decodeMistakes(r.mistakes, ""), MistakeStore.decodeSessions(r.sessions))
+                        store.recoveryHandled()
+                    }
+                    val next = st.copy(serverAt = maxOf(st.serverAt, r.updatedAt), parts = if (apply) r.parts else st.parts)
+                    profiles.update { p -> p.copy(students = if (known == null) p.students + next else p.students.map { if (it.id == next.id) next else it }) }
+                }
+                lastStudents = now
+            } catch (e: Exception) {
+                if (force) message = "طلابك لسه مارجعوش، اتأكد من النت"
+            } finally { studentsBusy = false }
         }
     }
 
@@ -522,6 +564,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             flushPending()
             refreshTeachers(force = true)
             refreshRequests(force = false, minGapMs = 0)
+            refreshStudents(force = true)
         }
     }
 
@@ -546,11 +589,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         var sent = 0
         for (st in profiles.value.students.filter { it.dirty && it.linkId.isNotEmpty() && it.status == "accepted" }) {
             val store = storeFor(studentKey(st.id))
+            // ملف ضاع: ماينفعش الفاضي يتكتب فوق اللي على الخادم
+            if (store.loadFailed || store.wasRecovered) continue
             val ms = store.items.value
             val parts = sync.push(
                 st.linkId, myLabel(), st.name,
                 MistakeStore.encodeMistakes(ms), MistakeStore.encodeSessions(store.sessions.value),
                 ms.count { it.resolvedAt == 0L }, st.parts,
+                // اترفضت: تتبعت تاني، ومايتكتبش فوقها من الخادم
+                onFail = { profiles.updateStudent(st.id) { it.copy(dirty = true) } },
             ) ?: continue
             profiles.updateStudent(st.id) { it.copy(dirty = false, lastSentAt = System.currentTimeMillis(), parts = parts) }
             sent++
@@ -714,39 +761,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         profiles.update { st -> st.copy(teachers = st.teachers.filterNot { it.linkId == linkId }) }
     }
 
-    // ---------- التنزيل والتصدير ----------
-    fun countDownloaded() {
-        if (downloading) return
-        viewModelScope.launch {
-            downloadedPages = withContext(Dispatchers.IO) { QuranRepository.PAGE_COUNT - repo.missingPages().size }
-        }
+    // ---------- المصحف ----------
+    private fun initMushaf() {
+        val missing = repo.missingPages().size
+        downloadedPages = QuranRepository.PAGE_COUNT - missing
+        if (!prefs.contains("mushafGate")) prefs.edit().putBoolean("mushafGate", downloadedPages == 0).apply()
+        needMushaf = missing > 0 && prefs.getBoolean("mushafGate", false)
     }
 
     /** ينزّل الناقص بس */
     fun downloadMushaf() {
-        if (downloading) return
+        if (downloading || downloadedPages >= QuranRepository.PAGE_COUNT) return
         downloading = true
         downloadJob = viewModelScope.launch {
             try {
                 val missing = withContext(Dispatchers.IO) { repo.missingPages() }
                 downloadedPages = QuranRepository.PAGE_COUNT - missing.size
+                if (missing.isNotEmpty() && repo.freeBytes() < bytesNeeded(missing.size)) {
+                    downloadProblem = "المساحة مش كفاية. فضّي حوالي ${MUSHAF_MB.toArabicDigits()} ميجا."
+                    return@launch
+                }
+                downloadProblem = ""
+                repo.fetchBasics()
+                loadMeta()
                 var failed = 0
                 for (chunk in missing.chunked(6)) {
-                    val ok = chunk.map { p -> async { runCatching { repo.page(p) }.isSuccess && repo.pageTypeface(p) != null } }.awaitAll().count { it }
+                    val ok = chunk.map { p -> async { repo.fetch(p) } }.awaitAll().count { it }
                     downloadedPages += ok
                     failed += chunk.size - ok
                     // من غير نت كل المجموعة بتفشل، فنقف بدل ما نلف على الباقي
                     if (ok == 0) break
                 }
-                if (failed > 0) message = "محتاج نت عشان ينزل. جرّب لما يكون فيه."
+                if (failed > 0) downloadProblem = "مفيش نت دلوقتي. هنكمّل من مكاننا أول ما يرجع."
+                if (downloadedPages >= QuranRepository.PAGE_COUNT) {
+                    needMushaf = false
+                    prefs.edit().putBoolean("mushafGate", false).apply()
+                }
             } finally {
                 downloading = false
-                countDownloaded()
             }
         }
     }
-
-    fun stopDownload() { downloadJob?.cancel() }
 
     fun exportIntent(): Intent? {
         val store = storeFor(currentKey())

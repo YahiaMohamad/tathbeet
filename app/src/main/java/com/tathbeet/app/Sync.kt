@@ -197,7 +197,7 @@ class Sync(context: Context) {
      */
     fun push(
         linkId: String, teacherName: String, studentName: String,
-        mistakes: String, sessions: String, count: Int, previousParts: Int,
+        mistakes: String, sessions: String, count: Int, previousParts: Int, onFail: () -> Unit,
     ): Int? {
         if (!ready || auth.currentUser == null) return null
         val chunks = splitByBytes(mistakes, MAX_BYTES - sessions.toByteArray().size)
@@ -214,7 +214,7 @@ class Sync(context: Context) {
         )
         for (i in 1..extra) batch.set(doc.collection("parts").document(i.toString()), mapOf("data" to chunks[i]))
         for (i in extra + 1..previousParts) batch.delete(doc.collection("parts").document(i.toString()))
-        batch.commit().addOnFailureListener { Log.e(TAG, "push failed", it) }
+        batch.commit().addOnFailureListener { Log.e(TAG, "push failed", it); onFail() }
         return extra
     }
 
@@ -236,6 +236,13 @@ class Sync(context: Context) {
         return out
     }
 
+    /** الشيخ: كل طلابه المقبولين بملفاتهم، عشان يرجعوا بعد تغيير الموبايل */
+    suspend fun fetchStudents(): List<Remote> {
+        if (!signedIn || email.isEmpty()) return emptyList()
+        val snaps = links().whereEqualTo("teacherEmail", email).whereEqualTo("status", "accepted").get(Source.SERVER).await()
+        return snaps.documents.map { withParts(it) }
+    }
+
     // ---------- الطالب ----------
     data class Remote(
         val id: String,
@@ -251,6 +258,7 @@ class Sync(context: Context) {
         val selfData: String = "",
         /** طلبات الشيخ على أخطاء الطالب الشخصية: «المعرّف|وقت التصحيح»، والوقت 0 يعني حذف */
         val selfOps: List<String> = emptyList(),
+        val parts: Int = 0,
     )
 
     /** الطالب: كل المستندات الموجَّهة لإيميله (استعلام واحد، وقراءة لكل مستند) */
@@ -308,6 +316,7 @@ class Sync(context: Context) {
         sessions = getString("sessions").orEmpty(),
         updatedAt = getTimestamp("updatedAt")?.toDate()?.time ?: 0L,
         selfOps = (get("selfOps") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+        parts = (getLong("parts") ?: 0L).toInt(),
     )
 
     companion object {

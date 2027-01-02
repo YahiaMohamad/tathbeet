@@ -29,7 +29,7 @@ class UiTest {
 
     private fun start(theme: Int = 1, mistakes: Boolean = true): AppViewModel {
         app.getSharedPreferences("app", Context.MODE_PRIVATE).edit()
-            .putBoolean("onboarded", true).putInt("page", 3).putInt("themeMode", theme).commit()
+            .putBoolean("onboarded", true).putBoolean("mushafGate", false).putInt("page", 3).putInt("themeMode", theme).commit()
         File(app.filesDir, "profiles.json").delete()
         if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
         val vm = AppViewModel(app)
@@ -88,12 +88,29 @@ class UiTest {
 
     @Test fun tappingEmptyPageHidesBars() {
         start(mistakes = false)
-        rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }
-        settle()
+        fun page() = rule.onNodeWithTag("page").fetchSemanticsNode().boundsInRoot
+        fun tap() { rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }; settle() }
+        val before = page()
+        shot("1a-bars")
+        tap()
         rule.onNodeWithTag("settings").assertDoesNotExist()
-        rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }
-        settle()
+        assertEquals("الصفحة اتحركت لما الشريطين اختفوا", before, page())
+        shot("1b-no-bars")
+        tap()
         rule.onNodeWithTag("settings").assertIsDisplayed()
+        assertEquals(before, page())
+    }
+
+    @Test fun newInstallWaitsForMushaf() {
+        app.getSharedPreferences("app", Context.MODE_PRIVATE).edit().clear().putBoolean("onboarded", true).commit()
+        val vm = AppViewModel(app)
+        assertTrue(vm.needMushaf)
+        vm.profiles.update { it.copy(roleChosen = true) }
+        rule.setContent { MushafGate(vm, download = {}) }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(500)
+        rule.onNodeWithTag("mushafGate").assertExists()
+        shot("17-mushaf-gate")
     }
 
     /** مثقال متثبّت والباقي لأ: منوّر بيفتح، والمطفي يودّي على كارته */

@@ -2,6 +2,9 @@
 
 package com.tathbeet.app
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -80,7 +83,8 @@ private fun MainScreen(vm: AppViewModel) {
     val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
     val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
     // عرض التحديث بعد الشرح وتسجيل الدخول واختيار الدور، حتى لا تتراكم النوافذ
-    val startupDone = !showIntro && !needLogin && profileState.roleChosen
+    val gate = vm.needMushaf && !showIntro && !needLogin && profileState.roleChosen
+    val startupDone = !showIntro && !needLogin && profileState.roleChosen && !vm.needMushaf
     val screenName = when {
         showIntro -> "onboarding"
         needLogin -> "signin"
@@ -131,6 +135,7 @@ private fun MainScreen(vm: AppViewModel) {
     }
 
     Dialogs(vm, profileState, startupDone)
+    if (gate) MushafGate(vm)
 
     // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
     if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
@@ -168,7 +173,7 @@ private fun Tabs(
     val ctx = LocalContext.current
     val tabState = rememberSaveableStateHolder()
     Row(Modifier.fillMaxSize()) {
-        if (wide && !hidden) NavigationRail {
+        if (wide) Keep(hidden, { bare = false }) { NavigationRail {
             Tab.entries.forEach { t ->
                 NavigationRailItem(
                     selected = t == tab, onClick = { onTab(t) },
@@ -177,12 +182,12 @@ private fun Tabs(
                     modifier = Modifier.testTag("tab_" + t.screen),
                 )
             }
-        }
+        } }
         Scaffold(
             modifier = Modifier.weight(1f),
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (!hidden) CappedFont(1.15f) {
+                Keep(hidden, { bare = false }) { CappedFont(1.15f) {
                     TopAppBar(
                         title = {
                             if (tab == Tab.MUSHAF) MushafTitle(vm, state) { onIndex(true) }
@@ -194,10 +199,10 @@ private fun Tabs(
                             SettingsAction(onSettings)
                         },
                     )
-                }
+                } }
             },
             bottomBar = {
-                if (!hidden) Column {
+                Keep(hidden, { bare = false }) { Column {
                     if (tab == Tab.MUSHAF) state.currentStudent?.let { st ->
                         SendBar(st, vm.sync.ready, vm.accountEmail.isNotEmpty(), onSend = { vm.sendNow() }, onSignIn = { vm.signIn(ctx) })
                     }
@@ -211,7 +216,7 @@ private fun Tabs(
                             )
                         }
                     } }
-                }
+                } }
             },
         ) { pad ->
             val body = Modifier.padding(pad).fillMaxSize()
@@ -224,6 +229,18 @@ private fun Tabs(
                 }
             }
         }
+    }
+}
+
+/**
+ * الشريط المخفي بيفضل واخد مكانه، فصفحة المصحف ماتتحركش ولا تتمط.
+ * بيبقى شفاف ومقفول، ودوسة على مكانه ترجّعه.
+ */
+@Composable
+private fun Keep(hidden: Boolean, onShow: () -> Unit, content: @Composable () -> Unit) {
+    Box {
+        Box(if (hidden) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier) { content() }
+        if (hidden) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onShow() } })
     }
 }
 

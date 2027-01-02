@@ -52,6 +52,24 @@ class QuranRepository(context: Context) {
     /** الصفحات الموجودة كاملة على الموبايل */
     fun missingPages(): List<Int> = (1..PAGE_COUNT).filterNot { pageOnDisk(root, it) }
 
+    /** ينزّل ملفات الصفحة على الموبايل من غير ما يشيلها في الذاكرة. false لو منفعش */
+    suspend fun fetch(p: Int): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = File(root, "page_$p.json")
+            if (f.length() == 0L || runCatching { parsePage(f.readText()) }.isFailure) {
+                val json = String(httpBytes(pageUrl(p)), Charsets.UTF_8)
+                parsePage(json)
+                writeAtomic(f, json.toByteArray())
+            }
+            downloadOnce(File(fontsDir, "p$p.ttf"), PAGE_FONT_URLS.map { it.replace("{P}", p.toString()) }) != null
+        }.getOrDefault(false)
+    }
+
+    /** الفهرس وخط أسماء السور */
+    suspend fun fetchBasics(): Boolean = runCatching { chapters(); hafsFont() != null }.getOrDefault(false)
+
+    fun freeBytes(): Long = root.usableSpace
+
     /** الصفحة إن كانت محمَّلة في الذاكرة */
     fun cachedPage(p: Int): PageData? = pages[p]
 
@@ -117,11 +135,11 @@ class QuranRepository(context: Context) {
     }
 
     private fun downloadOnce(target: File, urls: List<String>): File? {
-        if (target.exists() && target.length() > 1_000) return target
+        if (isFontFile(target)) return target
         for (url in urls) {
             try {
                 val bytes = httpBytes(url)
-                if (bytes.size > 1_000) {
+                if (bytes.size > 1_000 && looksLikeFont(bytes)) {
                     writeAtomic(target, bytes); return target
                 }
             } catch (_: Exception) {
@@ -162,14 +180,18 @@ class QuranRepository(context: Context) {
         c.setRequestProperty("User-Agent", "Tathbeet-Android")
         try {
             if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            return c.inputStream.use { it.readBytes() }
+            val expected = c.contentLengthLong
+            return c.inputStream.use { it.readBytes() }.also {
+                if (expected >= 0 && it.size.toLong() != expected) throw IOException("ملف ناقص")
+            }
         } finally {
             c.disconnect()
         }
     }
 
     private fun writeAtomic(f: File, bytes: ByteArray) {
-        val tmp = File(f.path + ".tmp")
+        // اسم مؤقت مختلف لكل كتابة: التحميل وفتح الصفحة ممكن يحصلوا مع بعض
+        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
         tmp.writeBytes(bytes)
         if (!tmp.renameTo(f)) { f.writeBytes(bytes); tmp.delete() }
     }

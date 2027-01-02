@@ -21,7 +21,7 @@ class MistakeStore(context: Context, fileName: String) {
     val items: StateFlow<List<Mistake>> = _items
     val sessions: StateFlow<List<Session>> = _sessions
 
-    /** تعذّرت قراءة الملف: لا يُفهم خلو القائمة على أنه مسح */
+    /** الملف ضاع ومفيش نسخة: لا يُفهم خلو القائمة على أنه مسح */
     var loadFailed = false; private set
 
     init { load() }
@@ -39,7 +39,11 @@ class MistakeStore(context: Context, fileName: String) {
         _items.value = ms; _sessions.value = ss; save()
     }
 
-    fun deleteFile() { file.delete() }
+    fun deleteFile() = SafeFile.delete(file)
+
+    /** الملف اترجّع من نسخة أقدم أو ضاع، ولسه محدش تعامل مع ده */
+    val wasRecovered get() = SafeFile.recovered(file).exists()
+    fun recoveryHandled() { SafeFile.recovered(file).delete() }
 
     fun exportJson(): String = JSONObject().apply {
         put("format", FORMAT)
@@ -70,24 +74,25 @@ class MistakeStore(context: Context, fileName: String) {
         val root = JSONObject()
         root.put("mistakes", JSONArray().apply { _items.value.forEach { put(toJson(it)) } })
         root.put("sessions", encodeSessions(_sessions.value))
-        file.writeText(root.toString())
+        // المساحة خلصت مثلًا: القديم بيفضل سليم، وهنحاول مع التغيير الجاي
+        runCatching { SafeFile.write(file, root.toString()) }
     }
 
     private fun load() {
-        if (!file.exists()) return
-        runCatching {
-            val text = file.readText().trim()
+        val (data, result) = SafeFile.read(file) { raw ->
+            val text = raw.trim()
             if (text.startsWith("[")) {
                 // صيغة الإصدارات الأولى: قائمة أخطاء فقط
                 val arr = JSONArray(text)
-                _items.value = (0 until arr.length()).mapNotNull { fromJson(arr.getJSONObject(it)) }
+                (0 until arr.length()).mapNotNull { fromJson(arr.getJSONObject(it)) } to emptyList<Session>()
             } else {
                 val root = JSONObject(text)
                 val arr = root.optJSONArray("mistakes") ?: JSONArray()
-                _items.value = (0 until arr.length()).mapNotNull { fromJson(arr.getJSONObject(it)) }
-                _sessions.value = decodeSessions(root.optString("sessions", ""))
+                (0 until arr.length()).mapNotNull { fromJson(arr.getJSONObject(it)) } to decodeSessions(root.optString("sessions", ""))
             }
-        }.onFailure { loadFailed = true }
+        }
+        data?.let { _items.value = it.first; _sessions.value = it.second }
+        loadFailed = result == SafeFile.Result.LOST
     }
 
     private fun toJson(m: Mistake) = JSONObject().apply {

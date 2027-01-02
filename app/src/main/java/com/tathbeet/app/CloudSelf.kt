@@ -68,6 +68,13 @@ class CloudSelf(
     /** يُستدعى بعد كل تغيير في أخطاء الجهاز (إضافة، تصحيح، مسح، استيراد) */
     fun onLocalChanged() {
         if (suppress || owner.isEmpty()) return
+        // ملف الأخطاء اترجّع أو ضاع: ننسى آخر حالة، فيتسحب كل اللي على الحساب ومايتمسحش منه حاجة
+        if (store.wasRecovered) {
+            SafeFile.delete(ledgerFile(owner))
+            ledgerUid = ""
+            tried.clear()
+            store.recoveryHandled()
+        }
         load()
         val changes = SelfMerge.localChanges(
             ledger, store.items.value.map { it.toDoc() }, known,
@@ -125,7 +132,7 @@ class CloudSelf(
         suppress = true
         try {
             if (!merge) {
-                park(owner).writeText(MistakeStore.encodeState(store.items.value, store.sessions.value))
+                SafeFile.write(park(owner), MistakeStore.encodeState(store.items.value, store.sessions.value))
                 val mine = park(sync.uid)
                 val (ms, ss) = if (mine.exists()) MistakeStore.decodeState(mine.readText()) else (emptyList<Mistake>() to emptyList())
                 store.replaceAll(ms, ss)
@@ -181,9 +188,7 @@ class CloudSelf(
             )
         }
         val f = ledgerFile(ledgerUid)
-        val tmp = File(dir, f.name + ".tmp")
-        tmp.writeText(JSONObject().put("firstRun", firstRun).put("docs", arr).toString())
-        tmp.renameTo(f)
+        runCatching { SafeFile.write(f, JSONObject().put("firstRun", firstRun).put("docs", arr).toString()) }
     }
 
     private fun Mistake.toDoc() = SyncDoc(id, wordKey, wordText, page, type.name, note, group, createdAt, resolvedAt)

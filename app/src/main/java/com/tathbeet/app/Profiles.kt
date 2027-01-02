@@ -23,6 +23,8 @@ data class StudentProfile(
     val parts: Int = 0,
     /** حالة الدعوة كما عُرفت من الخادم: pending / accepted / declined */
     val status: String = "pending",
+    /** وقت آخر نسخة على الخادم اتطبّقت أو اتشافت على الجهاز ده */
+    val serverAt: Long = 0,
 )
 
 /** شيخ يُسمِّع له المستخدم (المستخدم هنا هو الطالب) */
@@ -68,31 +70,32 @@ class ProfileRepo(context: Context) {
         val o = JSONObject()
         o.put("myName", s.myName); o.put("roleChosen", s.roleChosen); o.put("student", s.student); o.put("teacher", s.teacher); o.put("current", s.current)
         o.put("students", JSONArray().apply {
-            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts).put("status", it.status)) }
+            s.students.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("email", it.email).put("linkId", it.linkId).put("dirty", it.dirty).put("lastSentAt", it.lastSentAt).put("parts", it.parts).put("status", it.status).put("serverAt", it.serverAt)) }
         })
         o.put("teachers", JSONArray().apply {
             s.teachers.forEach { put(JSONObject().put("linkId", it.linkId).put("teacherName", it.teacherName).put("updatedAt", it.updatedAt).put("teacherEmail", it.teacherEmail).put("status", it.status)) }
         })
-        file.writeText(o.toString())
+        runCatching { SafeFile.write(file, o.toString()) }
     }
 
-    private fun load(): ProfileState = runCatching {
-        if (!file.exists()) return ProfileState()
-        val o = JSONObject(file.readText())
+    private fun load(): ProfileState = SafeFile.read(file, ::parse).first ?: ProfileState()
+
+    private fun parse(text: String): ProfileState {
+        val o = JSONObject(text)
         val st = o.optJSONArray("students") ?: JSONArray()
         val te = o.optJSONArray("teachers") ?: JSONArray()
-        ProfileState(
+        return ProfileState(
             myName = o.optString("myName", ""),
             roleChosen = o.optBoolean("roleChosen", false),
             student = o.optBoolean("student", false),
             teacher = o.optBoolean("teacher", false),
             current = o.optString("current", SELF),
             students = (0 until st.length()).map { st.getJSONObject(it) }.map {
-                StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"), it.optString("status", "pending"))
+                StudentProfile(it.getString("id"), it.getString("name"), it.optString("email", ""), it.optString("linkId", ""), it.optBoolean("dirty"), it.optLong("lastSentAt"), it.optInt("parts"), it.optString("status", "pending"), it.optLong("serverAt"))
             },
             teachers = (0 until te.length()).map { te.getJSONObject(it) }.map {
                 TeacherLink(it.optString("linkId", ""), it.optString("teacherName", ""), it.optLong("updatedAt"), it.optString("teacherEmail", ""), it.optString("status", "accepted"))
             },
         ).let { s -> if (s.current != SELF && s.students.none { it.id == s.current }) s.copy(current = SELF) else s }
-    }.getOrDefault(ProfileState())
+    }
 }
