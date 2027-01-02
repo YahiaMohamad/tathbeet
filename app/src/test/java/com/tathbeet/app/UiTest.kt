@@ -186,6 +186,16 @@ class UiTest {
         rule.runOnUiThread { vm.chooseMushafStyle(0) }
     }
 
+    /** خطأ واحد على كذا كلمة = كتلة واحدة */
+    @Test fun groupedMarkIsOneBlock() {
+        val vm = start(mistakes = false)
+        val words = runBlocking { runCatching { vm.repo.page(3).words }.getOrDefault(emptyList()) }
+            .filter { it.surah == 2 && it.ayah == 7 && !it.isEnd }
+        if (words.size < 4) return
+        rule.runOnUiThread { vm.addMistakes(words.take(5).map { it to 3 }, MistakeType.FORGOT_AYAH_START, "") }; settle()
+        shot("30-one-block")
+    }
+
     @Test fun smartSearchJumps() {
         val vm = start(mistakes = false)
         rule.onNodeWithContentDescription("دوّر على سورة أو صفحة").performClick(); settle()

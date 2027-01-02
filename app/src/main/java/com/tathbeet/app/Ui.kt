@@ -2,6 +2,8 @@
 
 package com.tathbeet.app
 
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -323,15 +325,23 @@ private fun PageContent(
 
                         Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
-                        is Slot.Line -> Row(
-                            Modifier.fillMaxWidth().wrapContentHeight(unbounded = true),
+                        is Slot.Line -> {
+                        // أماكن الكلمات في السطر، عشان المتعلّم مع بعض يترسم كتلة واحدة من غير فواصل
+                        val rects = remember(slot) { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+                        val selection = LocalSelected.current
+                        val found = LocalFound.current
+                        val runs = markRuns(slot.words) { markKey(it, byKey[it.key], it.key in selection, found) }
+                        Row(
+                            Modifier.fillMaxWidth().wrapContentHeight(unbounded = true)
+                                .drawBehind { runs.forEach { drawRun(it, rects, byKey, FoundColor) } },
                             horizontalArrangement = if (sizing.second[idx]) Arrangement.SpaceBetween
                             else Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             slot.words.forEach { w ->
-                                WordText(w, shown(w), data.page, style, byKey[w.key], onTap)
+                                WordText(w, shown(w), data.page, style, byKey[w.key], onTap, Modifier.onPlaced { rects[w.key] = it.boundsInParent() })
                             }
+                        }
                         }
 
                         Slot.Empty -> Unit
@@ -371,31 +381,15 @@ private fun WordText(
     style: TextStyle,
     mistakes: List<Mistake>?,
     onTap: (Word, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val types = mistakes?.map { it.type }?.distinct().orEmpty()
-    val order = LocalSelected.current[w.key]
-    val selected = order != null
-    val found = LocalFound.current?.let { w.key.startsWith("$it:") } == true
+    val selection = LocalSelected.current
+    val order = selection[w.key]
     val registry = LocalRegistry.current
     DisposableEffect(w.key) { onDispose { registry.entries.remove(w.key) } }
     Box(
-        Modifier
+        modifier
             .onGloballyPositioned { registry.entries[w.key] = WordRegistry.Entry(w, page, it.boundsInRoot()) }
-            .drawBehind {
-                if (found && !selected) drawRect(FoundColor)
-                if (selected) {
-                    drawRect(SelectColor.copy(alpha = 0.25f))
-                    drawRect(SelectColor, style = Stroke(1.5.dp.toPx()))
-                } else if (types.isNotEmpty()) {
-                    drawRect(mistakes!!.last().type.color.copy(alpha = 0.30f))
-                    // إن كان على الكلمة أكثر من نوع: شريط سفلي بألوان كل الأنواع
-                    val barH = 3.dp.toPx()
-                    val segW = size.width / types.size
-                    types.forEachIndexed { i, t ->
-                        drawRect(t.color, Offset(i * segW, size.height - barH), Size(segW, barH))
-                    }
-                }
-            }
             .then(if (mistakes != null) Modifier.clickable { onTap(w, page) } else Modifier),
     ) {
         val look = LocalMushafStyle.current
@@ -406,8 +400,8 @@ private fun WordText(
             style = if (drawn) style.copy(color = Color.Transparent) else if (w.isEnd) style.copy(color = look.frame ?: style.color) else style,
         )
         if (drawn) AyahNumber(w.ayah, look, Modifier.matchParentSize())
-        // رقم الكلمة في التحديد مثل واتساب
-        if (order != null) Box(
+        // عدد الكلمات المحددة، مرة واحدة على آخر كلمة وصلها السحب
+        if (order != null && order == selection.size && order > 1) Box(
             Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-6).dp)
                 .size(16.dp).clip(CircleShape).background(SelectColor),
             contentAlignment = Alignment.Center,
