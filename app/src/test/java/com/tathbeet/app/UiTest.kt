@@ -175,6 +175,17 @@ class UiTest {
         rule.runOnUiThread { vm.chooseMushafStyle(0) }
     }
 
+    /** الإطار لازم يفضل في الفول سكرين */
+    @Test fun frameStaysInFullScreen() {
+        val vm = start(mistakes = false)
+        rule.runOnUiThread { vm.chooseMushafStyle(MushafStyle.PURPLE.id) }; settle()
+        shot("28-purple-bars")
+        rule.onNodeWithTag("page").performTouchInput { click(bottomCenter.copy(y = bottom - 2f)) }; settle()
+        rule.onNodeWithTag("settings").assertDoesNotExist()
+        shot("29-purple-full")
+        rule.runOnUiThread { vm.chooseMushafStyle(0) }
+    }
+
     @Test fun smartSearchJumps() {
         val vm = start(mistakes = false)
         rule.onNodeWithContentDescription("دوّر على سورة أو صفحة").performClick(); settle()
