@@ -2,6 +2,7 @@
 
 package com.tathbeet.app
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.alpha
@@ -57,11 +58,13 @@ internal enum class Tab(val label: String, val screen: String, val icon: ImageVe
 }
 
 @Composable
-fun AppRoot(vm: AppViewModel) {
+fun AppRoot(vm: AppViewModel, splash: Boolean = false) {
+    var opening by remember { mutableStateOf(splash) }
+    LaunchedEffect(Unit) { if (opening) { delay(1_400); opening = false } }
     SideEffect { PaperColor = when (vm.paperStyle) { 0 -> androidx.compose.ui.graphics.Color.White; 2 -> androidx.compose.ui.graphics.Color(0xFFFFFBF0); else -> androidx.compose.ui.graphics.Color(0xFFF8EBC8) } }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        TathbeetTheme(vm.themeMode) {
-            Surface(Modifier.fillMaxSize()) { MainScreen(vm) }
+        if (opening) Splash() else TathbeetTheme(vm.themeMode) {
+            if (!opening) Surface(Modifier.fillMaxSize()) { MainScreen(vm) }
         }
     }
 }
@@ -77,14 +80,17 @@ private fun MainScreen(vm: AppViewModel) {
     val page = pages.lastOrNull()
     fun open(name: String) { stack = (pages + name).joinToString(",") }
     fun back() { stack = pages.dropLast(1).joinToString(",") }
+    var choosingStyle by rememberSaveable { mutableStateOf(false) }
     var replayIntro by rememberSaveable { mutableStateOf(false) }
     var skipLogin by rememberSaveable { mutableStateOf(false) }
     var showIndex by rememberSaveable { mutableStateOf(false) }
     val showIntro = replayIntro || (!vm.onboarded && !profileState.roleChosen)
     val needLogin = vm.sync.googleReady && vm.accountEmail.isEmpty() && !skipLogin && !showIntro
     // عرض التحديث بعد الشرح وتسجيل الدخول واختيار الدور، حتى لا تتراكم النوافذ
-    val gate = vm.needMushaf && !showIntro && !needLogin && profileState.roleChosen
-    val startupDone = !showIntro && !needLogin && profileState.roleChosen && !vm.needMushaf
+    val ready = !showIntro && !needLogin && profileState.roleChosen
+    val pickStyle = ready && (vm.askStyle || choosingStyle)
+    val gate = vm.needMushaf && ready && !pickStyle
+    val startupDone = ready && !pickStyle && !vm.needMushaf
     val screenName = when {
         showIntro -> "onboarding"
         needLogin -> "signin"
@@ -126,7 +132,7 @@ private fun MainScreen(vm: AppViewModel) {
     } else saved.SaveableStateProvider(page) {
         when (page) {
             "settings" -> PageScaffold(SETTINGS_LABEL, ::back, ::feedback, snackbar) { m ->
-                SettingsPage(vm, onFeedback = ::feedback, onApps = { vm.appsFocus = null; open("apps") }, onApp = { vm.appsFocus = it; open("apps") }, onAbout = { open("about") }, onIntro = { replayIntro = true }, modifier = m)
+                SettingsPage(vm, onFeedback = ::feedback, onApps = { vm.appsFocus = null; open("apps") }, onApp = { vm.appsFocus = it; open("apps") }, onAbout = { open("about") }, onIntro = { replayIntro = true }, onStyle = { choosingStyle = true }, modifier = m)
             }
             "apps" -> PageScaffold("تطبيقاتنا", ::back, ::feedback, snackbar) { AppsPage(it, focus = vm.appsFocus) }
             "about" -> PageScaffold("عن الناشر", ::back, ::feedback, snackbar) { AboutPage(it) }
@@ -136,6 +142,7 @@ private fun MainScreen(vm: AppViewModel) {
 
     Dialogs(vm, profileState, startupDone)
     if (gate) MushafGate(vm)
+    if (pickStyle) StylePicker(vm, onDone = { vm.styleChosen(); choosingStyle = false })
 
     // أول ما يراه المستخدم الجديد: شرح قصير لفكرة التطبيق، ثم تسجيل الدخول
     if (showIntro) Onboarding(onDone = { vm.finishOnboarding(); replayIntro = false })
@@ -279,7 +286,7 @@ private fun Mushaf(vm: AppViewModel, showIndex: Boolean, onIndex: (Boolean) -> U
             val twoPage = maxWidth > maxHeight && maxWidth >= 600.dp
             var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
             CompositionLocalProvider(LocalSelected provides selectedKeys, LocalRegistry provides registry) {
-                Surface(color = Paper, modifier = Modifier.fillMaxSize()) {
+                Surface(color = Paper, modifier = Modifier.fillMaxSize()) { CompositionLocalProvider(LocalMushafStyle provides MushafStyle.of(vm.mushafStyle)) {
                     Box(
                         Modifier.fillMaxSize()
                             .onGloballyPositioned { rootCoords = it }
@@ -334,7 +341,7 @@ private fun Mushaf(vm: AppViewModel, showIndex: Boolean, onIndex: (Boolean) -> U
                         }
                     }
                 }
-            }
+            } }
         }
     }
 

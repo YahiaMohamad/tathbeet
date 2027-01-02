@@ -2,6 +2,7 @@
 
 package com.tathbeet.app
 
+import androidx.compose.foundation.Canvas
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -209,7 +210,7 @@ private fun buildSlots(data: PageData, counts: Map<Int, Int>): List<Slot> {
 }
 
 @Composable
-private fun MushafPage(
+internal fun MushafPage(
     page: Int,
     vm: AppViewModel,
     byKey: Map<String, List<Mistake>>,
@@ -221,7 +222,15 @@ private fun MushafPage(
     val result by produceState<Result<Pair<PageData, FontFamily?>>?>(null, page, reload) {
         value = runCatching { vm.repo.page(page) to vm.pageFamily(page, vm.repo.pageTypeface(page)) }
     }
-    Column((if (edges) modifier.bookEdge(page) else modifier).padding(horizontal = if (edges) 14.dp else 8.dp, vertical = 4.dp)) {
+    val look = LocalMushafStyle.current
+    val framed = look.frame != null
+    // الإطار بياخد مساحته جوه حافة الكتاب
+    val outer = if (framed && edges) modifier.bookEdge(page).padding(horizontal = 10.dp) else if (edges) modifier.bookEdge(page) else modifier
+    Column(
+        outer.mushafFrame(look).padding(
+            horizontal = if (framed) 12.dp else if (edges) 14.dp else 8.dp, vertical = if (framed) 12.dp else 4.dp,
+        ),
+    ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val r = result
             when {
@@ -257,6 +266,7 @@ private fun PageContent(
     val counts = remember(vm.chapters) { vm.chapters.associate { it.id to it.versesCount } }
     val slots = remember(data, counts) { buildSlots(data, counts) }
     val opening = data.page <= 2
+    val look = LocalMushafStyle.current
     val density = LocalDensity.current
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -293,10 +303,10 @@ private fun PageContent(
                     when (slot) {
                         is Slot.Header -> Box(
                             Modifier.fillMaxWidth().fillMaxHeight(0.82f)
-                                .border(BorderStroke(1.dp, Color(0xFFB59F5B)), RoundedCornerShape(6.dp))
-                                .background(Color(0xFFF3EBD2), RoundedCornerShape(6.dp)),
+                                .border(BorderStroke(if (look.frame != null) 2.dp else 1.dp, look.gold), RoundedCornerShape(6.dp))
+                                .background(look.headerFill, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center,
-                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = PaperGreen), maxLines = 1) }
+                        ) { Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1) }
 
                         Slot.Basmala -> Text(BASMALA, style = hafsStyle, maxLines = 1)
 
@@ -316,6 +326,17 @@ private fun PageContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AyahNumber(ayah: Int, look: MushafStyle, modifier: Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val radius = minOf(constraints.maxWidth * 0.5f, constraints.maxHeight * 0.3f)
+        Canvas(Modifier.matchParentSize()) { ayahOrnament(look, radius) }
+        val digits = ayah.toArabicDigits()
+        val size = with(LocalDensity.current) { (radius * if (digits.length > 2) 0.72f else 0.95f).toSp() }
+        Text(digits, color = look.headerText, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -352,7 +373,14 @@ private fun WordText(
             }
             .then(if (mistakes != null) Modifier.clickable { onTap(w, page) } else Modifier),
     ) {
-        Text(shown, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+        val look = LocalMushafStyle.current
+        val drawn = w.isEnd && look.marker != AyahMarker.PRINT
+        // العلامة المطبوعة بتفضل حاجزة مكانها وهي مخفية، فتوزيع السطر مايتغيّرش
+        Text(
+            shown, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+            style = if (drawn) style.copy(color = Color.Transparent) else if (w.isEnd) style.copy(color = look.frame ?: style.color) else style,
+        )
+        if (drawn) AyahNumber(w.ayah, look, Modifier.matchParentSize())
         // رقم الكلمة في التحديد مثل واتساب
         if (order != null) Box(
             Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-6).dp)

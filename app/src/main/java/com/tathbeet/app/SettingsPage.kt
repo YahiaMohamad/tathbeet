@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.*
@@ -35,6 +36,7 @@ internal fun SettingsPage(
     onApp: (String) -> Unit,
     onAbout: () -> Unit,
     onIntro: () -> Unit,
+    onStyle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
@@ -51,6 +53,7 @@ internal fun SettingsPage(
             if (vm.downloadProblem.isNotEmpty() && !vm.downloading) Text(vm.downloadProblem, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
         }
+        NavRow(Icons.Outlined.Palette, "شكل المصحف", MushafStyle.of(vm.mushafStyle).label, onClick = onStyle)
         Text("لون الورق")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = vm.paperStyle == 1, onClick = { vm.choosePaper(1) }, label = { Text("أصفر ورقي") })

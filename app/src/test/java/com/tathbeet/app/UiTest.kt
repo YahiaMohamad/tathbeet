@@ -29,7 +29,7 @@ class UiTest {
 
     private fun start(theme: Int = 1, mistakes: Boolean = true): AppViewModel {
         app.getSharedPreferences("app", Context.MODE_PRIVATE).edit()
-            .putBoolean("onboarded", true).putBoolean("mushafGate", false).putInt("page", 3).putInt("themeMode", theme).commit()
+            .putBoolean("onboarded", true).putBoolean("mushafGate", false).putBoolean("styleAsked", true).putInt("page", 3).putInt("themeMode", theme).commit()
         File(app.filesDir, "profiles.json").delete()
         if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
         val vm = AppViewModel(app)
@@ -111,6 +111,39 @@ class UiTest {
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("mushafGate").assertExists()
         shot("17-mushaf-gate")
+    }
+
+    @Test fun mushafStyles() {
+        val vm = start(mistakes = false)
+        fun page() = rule.onNodeWithTag("page").fetchSemanticsNode().boundsInRoot
+        val before = page()
+        for (style in MushafStyle.ALL) {
+            rule.runOnUiThread { vm.chooseMushafStyle(style.id) }; settle()
+            assertEquals(before, page())
+            shot("18-style-${style.id}")
+        }
+        rule.runOnUiThread { vm.chooseMushafStyle(0) }
+    }
+
+    @Test fun newInstallPicksStyle() {
+        app.getSharedPreferences("app", Context.MODE_PRIVATE).edit().clear().putBoolean("onboarded", true).commit()
+        if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
+        File(app.filesDir, "mushaf_v1").deleteRecursively()
+        val vm = AppViewModel(app)
+        assertTrue(vm.askStyle)
+        if (data.isDirectory) data.copyRecursively(File(app.filesDir, "mushaf_v1"), overwrite = true)
+        rule.setContent { StylePicker(vm, onDone = { vm.styleChosen() }, download = {}) }
+        settle()
+        rule.onNodeWithTag("style_1").performClick(); settle()
+        assertEquals(1, vm.mushafStyle)
+        shot("19-style-picker")
+        rule.onNodeWithText("تمام، الشكل ده").performClick()
+        assertEquals(false, vm.askStyle)
+    }
+
+    @Test fun splash() {
+        rule.setContent { Splash() }
+        shot("20-splash")
     }
 
     /** مثقال متثبّت والباقي لأ: منوّر بيفتح، والمطفي يودّي على كارته */

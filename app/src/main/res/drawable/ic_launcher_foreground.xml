@@ -4,7 +4,7 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <!-- ظل الكتاب -->
-    <path android:fillColor="#0E3B12"
+    <path android:fillColor="#0A201C"
         android:pathData="M27,44 Q40,40 54,46 Q68,40 81,44 L81,76 Q68,72 54,78 Q40,72 27,76 Z" />
     <!-- الصفحة اليمنى -->
     <path android:fillColor="#FFF8E6"

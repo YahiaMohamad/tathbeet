@@ -48,6 +48,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var message by mutableStateOf<String?>(null)
     /** عدد الصفحات اللي على الموبايل فعلًا (بيتحسب من الملفات) */
     var downloadedPages by mutableIntStateOf(0); private set
+    var mushafStyle by mutableIntStateOf(prefs.getInt("mushafStyle", 0)); private set
+    fun chooseMushafStyle(id: Int) {
+        mushafStyle = id; prefs.edit().putInt("mushafStyle", id).apply()
+        choosePaper(MushafStyle.of(id).paper)
+    }
+    /** التسطيب الجديد بيتسأل عن الشكل مرة واحدة */
+    var askStyle by mutableStateOf(false); private set
+    fun styleChosen() { askStyle = false; prefs.edit().putBoolean("styleAsked", true).apply() }
+
     var downloading by mutableStateOf(false); private set
     /** أول تسطيب: التطبيق مايفتحش غير لما المصحف كله ينزل. اللي عنده صفحات من قبل بيكمّل في الخلفية */
     var needMushaf by mutableStateOf(false); private set
@@ -767,6 +776,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         downloadedPages = QuranRepository.PAGE_COUNT - missing
         if (!prefs.contains("mushafGate")) prefs.edit().putBoolean("mushafGate", downloadedPages == 0).apply()
         needMushaf = missing > 0 && prefs.getBoolean("mushafGate", false)
+        if (!prefs.contains("styleAsked")) prefs.edit().putBoolean("styleAsked", !needMushaf).apply()
+        askStyle = !prefs.getBoolean("styleAsked", true)
     }
 
     /** ينزّل الناقص بس */

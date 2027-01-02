@@ -125,7 +125,7 @@ internal fun RoleDialog(onChoose: (Int) -> Unit) {
 private val Green: Color @Composable get() = MaterialTheme.colorScheme.primary
 private val GreenSoft: Color @Composable get() = MaterialTheme.colorScheme.secondaryContainer
 
-private const val SLOGAN = "حتى لا يتفلَّت"
+internal const val SLOGAN = "حتى لا يتفلَّت"
 
 private class IntroSlide(val title: String, val body: String, val points: List<String>, val art: @Composable () -> Unit)
 

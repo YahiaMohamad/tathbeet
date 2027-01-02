@@ -14,7 +14,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
-        setContent { AppRoot(vm) }
+        // شاشة الافتتاح لما التطبيق يتفتح من أيقونته بس
+        val splash = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN
+        setContent { AppRoot(vm, splash) }
     }
 
     override fun onStart() {
