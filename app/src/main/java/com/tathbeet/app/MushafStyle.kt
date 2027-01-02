@@ -27,7 +27,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /** علامة رقم الآية: زي المطبوع (من خط الصفحة)، أو دايرة، أو نجمة تمانية */
-enum class AyahMarker { PRINT, CIRCLE, STAR }
+enum class AyahMarker { PRINT, CIRCLE, STAR, HEXAGON }
 
 /**
  * شكل المصحف: لون الورق والإطار وشريط اسم السورة ورقم الآية. الرسومات بتاعتنا،
@@ -55,7 +55,7 @@ class MushafStyle(
         val GREEN = MushafStyle(1, "أخضر مذهّب", 2, Color(0xFF1F6B4F), Color(0xFFC9A44C), Color(0xFFDDEBD9), Color(0xFF14523C), AyahMarker.PRINT)
         val BLUE = MushafStyle(2, "أزرق مذهّب", 0, Color(0xFF1F4E79), Color(0xFFC9A44C), Color(0xFFDCE8F2), Color(0xFF1F4E79), AyahMarker.CIRCLE)
         val BROWN = MushafStyle(3, "بني تراثي", 1, Color(0xFF7A4B2A), Color(0xFFC79A4A), Color(0xFFEFDDBB), Color(0xFF6A3D20), AyahMarker.STAR)
-        val MAROON = MushafStyle(4, "نبيتي", 1, Color(0xFF6E1B2D), Color(0xFFD9B8A0), Color(0xFFF3E3DC), Color(0xFF4A0E1C), AyahMarker.PRINT, headerInfo = true, boldText = true)
+        val MAROON = MushafStyle(4, "نبيتي", 1, Color(0xFF6E1B2D), Color(0xFFD9B8A0), Color(0xFFF3E3DC), Color(0xFF4A0E1C), AyahMarker.HEXAGON, headerInfo = true, boldText = true)
         val ALL = listOf(PLAIN, GREEN, MAROON, BLUE, BROWN)
         fun of(id: Int) = ALL.firstOrNull { it.id == id } ?: PLAIN
     }
@@ -66,6 +66,8 @@ internal val LocalMushafStyle = staticCompositionLocalOf { MushafStyle.PLAIN }
 /** إطار الصفحة: شريط ملوّن بخطين دهبي ونقط صغيرة، ومربع في كل ركن */
 internal fun Modifier.mushafFrame(style: MushafStyle): Modifier {
     val color = style.frame ?: return this
+    // الشكل النبيتي له إطار مقوّس زي المصاحف المطبوعة
+    if (style.headerInfo) return drawBehind { scallopFrame(color, style) }
     return drawBehind {
         val band = 7.dp.toPx()
         val line = 1.dp.toPx()
@@ -92,39 +94,108 @@ internal fun Modifier.mushafFrame(style: MushafStyle): Modifier {
     }
 }
 
+/** إطار عريض بحافة مقوّسة ووردة في كل قوس، وجواه خطين رفيعين */
+private fun DrawScope.scallopFrame(color: Color, style: MushafStyle) {
+    val w = size.width; val h = size.height; val line = 1.dp.toPx()
+    val depth = 10.dp.toPx()
+
+    // ضلع واحد: at(along, inward) بتحوّل مكان على الضلع لنقطة على الصفحة
+    fun side(length: Float, at: (Float, Float) -> Offset) {
+        val count = ((length - 2 * depth) / (17.dp.toPx())).toInt().coerceAtLeast(1)
+        val step = (length - 2 * depth) / count
+        fun p(a: Float, d: Float) = at(a, d)
+        for (i in 0 until count) {
+            val from = depth + i * step
+            val big = i % 2 == 0
+            val top = if (big) 0f else depth * 0.22f
+            val bump = Path().apply {
+                moveTo(p(from, depth).x, p(from, depth).y)
+                var c1 = p(from, top + depth * 0.25f); var c2 = p(from + step * 0.3f, top + depth * 0.1f); var end = p(from + step / 2, top)
+                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+                c1 = p(from + step * 0.7f, top + depth * 0.1f); c2 = p(from + step, top + depth * 0.25f); end = p(from + step, depth)
+                cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+                close()
+            }
+            drawPath(bump, color)
+            val mid = p(from + step / 2, depth * 0.62f)
+            if (big) {
+                for ((da, dd) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f))
+                    drawCircle(style.gold, depth * 0.11f, p(from + step / 2 + da * depth * 0.2f, depth * 0.62f + dd * depth * 0.2f))
+                drawCircle(style.headerFill, depth * 0.08f, mid)
+            } else {
+                diamond(mid, depth * 0.2f, style.gold)
+            }
+        }
+    }
+    side(w) { a, d -> Offset(a, d) }
+    side(w) { a, d -> Offset(a, h - d) }
+    side(h) { a, d -> Offset(d, a) }
+    side(h) { a, d -> Offset(w - d, a) }
+    for (c in listOf(Offset(depth * 0.7f, depth * 0.7f), Offset(w - depth * 0.7f, depth * 0.7f), Offset(depth * 0.7f, h - depth * 0.7f), Offset(w - depth * 0.7f, h - depth * 0.7f))) {
+        drawCircle(color, depth * 0.7f, c)
+        drawCircle(style.gold, depth * 0.42f, c, style = Stroke(line))
+        drawCircle(style.gold, depth * 0.15f, c)
+    }
+    val in1 = depth - line
+    drawRect(color, Offset(in1, in1), Size(w - 2 * in1, h - 2 * in1), style = Stroke(line * 2))
+    val in2 = depth + line * 1.8f
+    drawRect(color, Offset(in2, in2), Size(w - 2 * in2, h - 2 * in2), style = Stroke(line * 0.6f))
+}
+
+/** مكان مركز دايرتي الترتيب وعدد الآيات، كنسبة من عرض مربع السورة */
+internal const val MEDAL_AT = 0.215f
+
 /**
- * مربع اسم السورة زي المصاحف المطبوعة: شريط ملوّن بزخرفة، دايرة على كل جنب
- * (الترتيب وعدد الآيات) وخانة فاتحة في النص للاسم.
+ * مربع اسم السورة زي المصاحف المطبوعة: زخرفة نباتية على الطرفين، وبعدها دايرة
+ * (الترتيب وعدد الآيات)، وخانة فاتحة بأطراف مقوّسة في النص للاسم.
  */
 internal fun DrawScope.surahBand(style: MushafStyle) {
     val color = style.frame ?: return
     val w = size.width; val h = size.height; val line = 1.dp.toPx()
-    drawRect(color)
-    drawRect(style.gold, Offset(line * 2, line * 2), Size(w - line * 4, h - line * 4), style = Stroke(line))
-    val medal = h * 0.86f
-    val left = medal + line * 6
-    // الخانة اللي في النص بأطراف مدبّبة
-    val from = w * 0.24f; val to = w * 0.76f; val tip = h * 0.45f
+    drawRect(color, style = Stroke(line * 1.5f))
+    drawRect(color, Offset(line * 3, line * 3), Size(w - line * 6, h - line * 6))
+    val medal = h * 0.8f
+    val panel = w * MEDAL_AT - medal / 2
+    // الزخرفة النباتية: وردة كبيرة وحواليها ورق
+    for (dir in listOf(1f, -1f)) {
+        fun x(v: Float) = if (dir > 0) v else w - v
+        val c = Offset(x(panel * 0.5f + line * 2), h / 2)
+        val r = minOf(h * 0.17f, panel * 0.2f)
+        for (k in 0 until 8) {
+            val t = k * Math.PI / 4
+            drawCircle(style.gold, r * 0.45f, Offset(c.x + (r * Math.cos(t)).toFloat(), c.y + (r * Math.sin(t)).toFloat()))
+        }
+        drawCircle(style.headerFill, r * 0.5f, c)
+        for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+            val tip = Offset(c.x + sx * panel * 0.42f, c.y + sy * h * 0.34f)
+            val leaf = Path().apply {
+                moveTo(c.x + sx * r * 1.3f, c.y + sy * r * 0.5f)
+                quadraticBezierTo(c.x + sx * panel * 0.42f, c.y + sy * h * 0.06f, tip.x, tip.y)
+                quadraticBezierTo(c.x + sx * panel * 0.14f, c.y + sy * h * 0.38f, c.x + sx * r * 1.3f, c.y + sy * r * 0.5f)
+                close()
+            }
+            drawPath(leaf, style.gold)
+        }
+    }
+    // الخانة اللي في النص
+    val from = w * MEDAL_AT + medal * 0.42f; val to = w - from
+    val top = line * 5; val bottom = h - line * 5; val bend = h * 0.3f
     val plate = Path().apply {
-        moveTo(from, line * 4); lineTo(to, line * 4); lineTo(to + tip, h / 2); lineTo(to, h - line * 4)
-        lineTo(from, h - line * 4); lineTo(from - tip, h / 2); close()
+        moveTo(from + bend, top); lineTo(to - bend, top)
+        quadraticBezierTo(to - bend * 0.9f, h * 0.38f, to, h / 2)
+        quadraticBezierTo(to - bend * 0.9f, h * 0.62f, to - bend, bottom)
+        lineTo(from + bend, bottom)
+        quadraticBezierTo(from + bend * 0.9f, h * 0.62f, from, h / 2)
+        quadraticBezierTo(from + bend * 0.9f, h * 0.38f, from + bend, top)
+        close()
     }
     drawPath(plate, style.headerFill)
-    drawPath(plate, style.gold, style = Stroke(line * 1.5f))
-    // زخرفة صغيرة بين الدواير والخانة
-    var x = left + h * 0.2f
-    while (x < from - tip - h * 0.15f) {
-        for (cx in listOf(x, w - x)) {
-            diamond(Offset(cx, h / 2), h * 0.14f, style.gold)
-            diamond(Offset(cx, h * 0.23f), h * 0.07f, style.gold)
-            diamond(Offset(cx, h * 0.77f), h * 0.07f, style.gold)
-        }
-        x += h * 0.34f
-    }
-    for (cx in listOf(medal / 2 + line * 4, w - medal / 2 - line * 4)) {
-        drawCircle(style.headerFill, medal / 2, Offset(cx, h / 2))
-        drawCircle(style.gold, medal / 2, Offset(cx, h / 2), style = Stroke(line * 2))
-        drawCircle(color, medal / 2 - line * 3, Offset(cx, h / 2), style = Stroke(line))
+    drawPath(plate, style.gold, style = Stroke(line * 1.2f))
+    for (cx in listOf(w * MEDAL_AT, w * (1 - MEDAL_AT))) {
+        val c = Offset(cx, h / 2)
+        drawCircle(color, medal / 2 + line * 2, c)
+        drawCircle(style.gold, medal / 2 + line, c, style = Stroke(line))
+        drawCircle(style.headerFill, medal / 2 - line * 1.5f, c)
     }
 }
 
@@ -142,6 +213,17 @@ internal fun DrawScope.ayahOrnament(style: MushafStyle, radius: Float) {
         drawCircle(style.headerFill, radius)
         drawCircle(style.gold, radius, style = Stroke(radius * 0.16f))
         drawCircle(color, radius * 0.78f, style = Stroke(radius * 0.08f))
+    } else if (style.marker == AyahMarker.HEXAGON) {
+        // مسدّس بطرف مدبّب فوق وتحت
+        fun hex(r: Float) = Path().apply {
+            moveTo(center.x, center.y - r * 1.25f); lineTo(center.x + r, center.y - r * 0.6f); lineTo(center.x + r, center.y + r * 0.6f)
+            lineTo(center.x, center.y + r * 1.25f); lineTo(center.x - r, center.y + r * 0.6f); lineTo(center.x - r, center.y - r * 0.6f); close()
+        }
+        drawPath(hex(radius), style.headerFill)
+        drawPath(hex(radius), color, style = Stroke(radius * 0.14f))
+        drawPath(hex(radius * 0.76f), color, style = Stroke(radius * 0.06f))
+        diamond(Offset(center.x, center.y - radius * 1.38f), radius * 0.14f, color)
+        diamond(Offset(center.x, center.y + radius * 1.38f), radius * 0.14f, color)
     } else {
         val side = radius * 1.56f
         val square = Path().apply {

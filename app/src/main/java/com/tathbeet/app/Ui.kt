@@ -310,15 +310,16 @@ private fun PageContent(
             slots.forEachIndexed { idx, slot ->
                 Box(Modifier.width(lineW).height(lineH), contentAlignment = Alignment.Center) {
                     when (slot) {
-                        is Slot.Header -> if (look.headerInfo) Box(
+                        is Slot.Header -> if (look.headerInfo) BoxWithConstraints(
                             Modifier.fillMaxWidth().fillMaxHeight(0.94f).drawBehind { surahBand(look) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text("سُورَةُ ${vm.chapterName(slot.surah)}", style = hafsStyle.copy(color = look.headerText), maxLines = 1)
                             vm.chapters.firstOrNull { it.id == slot.surah }?.let { info ->
-                                val medal = lineH * 0.81f
-                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = 4.dp).size(medal))
-                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(medal))
+                                val medal = maxHeight * 0.8f
+                                val inset = maxWidth * MEDAL_AT - medal / 2
+                                HeaderInfo("ترتيبها", info.id, look, Modifier.align(Alignment.CenterStart).padding(start = inset).size(medal))
+                                HeaderInfo("آياتها", info.versesCount, look, Modifier.align(Alignment.CenterEnd).padding(end = inset).size(medal))
                             }
                         } else Box(
                             Modifier.fillMaxWidth().fillMaxHeight(0.82f)
